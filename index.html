@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Shitbird</title>
+<style>
+  html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #dde6ee;
+    font-family: system-ui, -apple-system, sans-serif;
+    user-select: none;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    touch-action: none;
+  }
+  canvas:active { cursor: grabbing; }
+  #hud {
+    position: fixed;
+    left: 14px;
+    bottom: 12px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.72);
+    backdrop-filter: blur(6px);
+    color: #2c3a47;
+    font-size: 12px;
+    pointer-events: none;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  }
+  #error {
+    position: fixed;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    color: #991b1b;
+    background: rgba(221, 230, 238, 0.95);
+    font-size: 14px;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+<canvas id="glcanvas"></canvas>
+<div id="hud">Drag to orbit · Right-drag / Shift-drag to pan · Scroll to zoom · Drop a .glb to replace</div>
+<div id="error"></div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('glcanvas');
+  const errorBox = document.getElementById('error');
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
+
+  function showError(msg) {
+    errorBox.style.display = 'flex';
+    errorBox.textContent = msg;
+    console.error(msg);
+  }
+
+  if (!gl) {
+    showError('WebGL 2 is required to view this model.');
+    return;
+  }
+
+  // -------------------- Shaders --------------------
+  const MESH_VS = `#version 300 es
+  layout(location = 0) in vec3 a_position;
+  layout(location = 1) in vec3 a_normal;
+
+  uniform mat4 u_viewProj;
+  uniform mat4 u_model;
+  uniform mat3 u_normalMatrix;
+
+  out vec3 v_worldPos;
+  out vec3 v_normal;
+
+  void main() {
+    vec4 world = u_model * vec4(a_position, 1.0);
+    v_worldPos = world.xyz;
+    v_normal = normalize(u_normalMatrix * a_normal);
+    gl_Position = u_viewProj * world;
+  }`;
+
+  const MESH_FS = `#version 300 es
+  precision highp float;
+
+  in vec3 v_worldPos;
+  in vec3 v_normal;
+
+  uniform vec3 u_cameraPos;
+  uniform vec4 u_baseColor;
+  uniform float u_metallic;
+  uniform float u_roughness;
+
+  out vec4 fragColor;
+
+  const float PI = 3.14159265359;
+
+  float distributionGGX(vec3 N, vec3 H, float roughness) {
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float NdotH = max(dot(N, H), 0.0);
+    float denom = (NdotH * NdotH * (a2 - 1.0) + 1.0);
+    return a2 / max(PI * denom * denom, 1e-6);
+  }
+
+  float geometrySchlickGGX(float NdotV, float roughness) {
+    float r = roughness + 1.0;
+    float k = (r * r) / 8.0;
+    return NdotV / max(NdotV * (1.0 - k) + k, 1e-6);
+  }
+
+  float geometrySmith(vec3 N, vec3 V, vec3 L, float roughness) {
+    return geometrySchlickGGX(max(dot(N, V), 0.0), roughness) *
+           geometrySchlickGGX(max(dot(N, L), 0.0), roughness);
+  }
+
+  vec3 fresnelSchlick(float cosTheta, vec3 F0) {
+    return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+  }
+
+  vec3 evalDirectLight(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo, float metallic, float roughness, vec3 F0) {
+    vec3 H = normalize(V + L);
+    float NdotL = max(dot(N, L), 0.0);
+    float NdotV = max(dot(N, V), 1e-4);
+    if (NdotL <= 0.0) return vec3(0.0);
+
+    float D = distributionGGX(N, H, roughness);
+    float G = geometrySmith(N, V, L, roughness);
+    vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);
+
+    vec3 specular = (D * G * F) / max(4.0 * NdotV * NdotL, 1e-4);
+    vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+    return (kD * albedo / PI + specular) * radiance * NdotL;
+  }
+
+  void main() {
+    vec3 N = normalize(v_normal);
+    if (!gl_FrontFacing) N = -N;
+    vec3 V = normalize(u_cameraPos - v_worldPos);
+
+    vec3 albedo = u_baseColor.rgb;
+    float metallic = clamp(u_metallic, 0.0, 1.0);
+    float roughness = clamp(u_roughness, 0.05, 1.0);
+    vec3 F0 = mix(vec3(0.04), albedo, metallic);
+
+    // Key sun light + soft cool fill light
+    vec3 sunDir = normalize(vec3(5.0, 9.0, 5.5));
+    vec3 fillDir = normalize(vec3(-4.0, 3.0, -5.0));
+
+    vec3 Lo = vec3(0.0);
+    Lo += evalDirectLight(N, V, sunDir, vec3(2.35, 2.30, 2.20), albedo, metallic, roughness, F0);
+    Lo += evalDirectLight(N, V, fillDir, vec3(0.55, 0.68, 0.85), albedo, metallic, roughness, F0);
+
+    // Hemisphere ambient (sky + pond bounce)
+    float hemi = N.y * 0.5 + 0.5;
+    vec3 skyCol = vec3(0.68, 0.78, 0.90);
+    vec3 groundCol = vec3(0.22, 0.30, 0.38);
+    vec3 ambientIrradiance = mix(groundCol, skyCol, hemi);
+
+    vec3 R = reflect(-V, N);
+    vec3 envSpec = mix(vec3(0.28, 0.38, 0.48), vec3(0.88, 0.93, 1.0), clamp(R.y * 0.5 + 0.5, 0.0, 1.0));
+    vec3 F = fresnelSchlick(max(dot(N, V), 0.0), F0);
+    vec3 kD = (1.0 - F) * (1.0 - metallic);
+    vec3 ambient = kD * albedo * ambientIrradiance * 0.68 + envSpec * F * (1.0 - roughness * 0.75) * 0.45;
+
+    vec3 color = ambient + Lo;
+
+    // ACES filmic tone mapping + sRGB gamma
+    color = (color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14);
+    color = pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2));
+
+    fragColor = vec4(color, u_baseColor.a);
+  }`;
+
+  const WATER_VS = `#version 300 es
+  layout(location = 0) in vec2 a_pos;
+  uniform mat4 u_viewProj;
+  uniform float u_y;
+  uniform float u_radius;
+  out vec3 v_worldPos;
+  out vec2 v_uv;
+  void main() {
+    v_uv = a_pos;
+    vec3 world = vec3(a_pos.x * u_radius, u_y, a_pos.y * u_radius);
+    v_worldPos = world;
+    gl_Position = u_viewProj * vec4(world, 1.0);
+  }`;
+
+  const WATER_FS = `#version 300 es
+  precision highp float;
+  in vec3 v_worldPos;
+  in vec2 v_uv;
+  uniform vec3 u_cameraPos;
+  uniform float u_time;
+  out vec4 fragColor;
+
+  void main() {
+    float r = length(v_uv);
+    if (r > 1.0) discard;
+
+    float dist = length(v_worldPos.xz);
+    float ripple = sin(dist * 7.5 - u_time * 2.4) * exp(-dist * 0.32) * 0.035;
+    vec2 grad = normalize(v_worldPos.xz + vec2(1e-5)) *
+                cos(dist * 7.5 - u_time * 2.4) * exp(-dist * 0.32) * 0.18;
+    vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
+    vec3 V = normalize(u_cameraPos - v_worldPos);
+
+    float fresnel = 0.04 + 0.96 * pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 4.0);
+    vec3 deepWater = vec3(0.46, 0.62, 0.74);
+    vec3 skyReflect = vec3(0.84, 0.90, 0.95);
+    vec3 col = mix(deepWater, skyReflect, fresnel * 0.65) + ripple;
+
+    // Soft shadow under the swan body
+    float shadow = smoothstep(0.2, 1.65, length(v_worldPos.xz * vec2(0.75, 1.25)));
+    col *= mix(0.76, 1.0, shadow);
+
+    float edgeAlpha = smoothstep(1.0, 0.55, r) * 0.82;
+    fragColor = vec4(col, edgeAlpha);
+  }`;
+
+  function compileShader(type, source) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, source);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(sh));
+    }
+    return sh;
+  }
+
+  function createProgram(vsSource, fsSource) {
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, vsSource));
+    gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, fsSource));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(prog));
+    }
+    return prog;
+  }
+
+  const meshProg = createProgram(MESH_VS, MESH_FS);
+  const meshUniforms = {
+    viewProj: gl.getUniformLocation(meshProg, 'u_viewProj'),
+    model: gl.getUniformLocation(meshProg, 'u_model'),
+    normalMatrix: gl.getUniformLocation(meshProg, 'u_normalMatrix'),
+    cameraPos: gl.getUniformLocation(meshProg, 'u_cameraPos'),
+    baseColor: gl.getUniformLocation(meshProg, 'u_baseColor'),
+    metallic: gl.getUniformLocation(meshProg, 'u_metallic'),
+    roughness: gl.getUniformLocation(meshProg, 'u_roughness'),
+  };
+
+  const waterProg = createProgram(WATER_VS, WATER_FS);
+  const waterUniforms = {
+    viewProj: gl.getUniformLocation(waterProg, 'u_viewProj'),
+    y: gl.getUniformLocation(waterProg, 'u_y'),
+    radius: gl.getUniformLocation(waterProg, 'u_radius'),
+    cameraPos: gl.getUniformLocation(waterProg, 'u_cameraPos'),
+    time: gl.getUniformLocation(waterProg, 'u_time'),
+  };
+
+  // Water quad VAO
+  const waterVao = gl.createVertexArray();
+  gl.bindVertexArray(waterVao);
+  const waterBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, waterBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+
+  // -------------------- Math helpers --------------------
+  function mat4Identity() {
+    const m = new Float32Array(16);
+    m[0] = m[5] = m[10] = m[15] = 1;
+    return m;
+  }
+
+  function mat4Multiply(out, a, b) {
+    const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3];
+    const a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7];
+    const a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11];
+    const a30 = a[12], a31 = a[13], a32 = a[14], a33 = a[15];
+    for (let j = 0; j < 4; j++) {
+      const b0 = b[j * 4], b1 = b[j * 4 + 1], b2 = b[j * 4 + 2], b3 = b[j * 4 + 3];
+      out[j * 4]     = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
+      out[j * 4 + 1] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
+      out[j * 4 + 2] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
+      out[j * 4 + 3] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
+    }
+    return out;
+  }
+
+  function mat4FromTRS(out, t, q, s) {
+    const x = q[0], y = q[1], z = q[2], w = q[3];
+    const x2 = x + x, y2 = y + y, z2 = z + z;
+    const xx = x * x2, xy = x * y2, xz = x * z2;
+    const yy = y * y2, yz = y * z2, zz = z * z2;
+    const wx = w * x2, wy = w * y2, wz = w * z2;
+    const sx = s[0], sy = s[1], sz = s[2];
+
+    out[0] = (1 - (yy + zz)) * sx;
+    out[1] = (xy + wz) * sx;
+    out[2] = (xz - wy) * sx;
+    out[3] = 0;
+
+    out[4] = (xy - wz) * sy;
+    out[5] = (1 - (xx + zz)) * sy;
+    out[6] = (yz + wx) * sy;
+    out[7] = 0;
+
+    out[8] = (xz + wy) * sz;
+    out[9] = (yz - wx) * sz;
+    out[10] = (1 - (xx + yy)) * sz;
+    out[11] = 0;
+
+    out[12] = t[0];
+    out[13] = t[1];
+    out[14] = t[2];
+    out[15] = 1;
+    return out;
+  }
+
+  function mat3NormalFromMat4(out, m) {
+    const m00 = m[0], m10 = m[1], m20 = m[2];
+    const m01 = m[4], m11 = m[5], m21 = m[6];
+    const m02 = m[8], m12 = m[9], m22 = m[10];
+
+    const c00 =  (m11 * m22 - m21 * m12);
+    const c10 = -(m01 * m22 - m21 * m02);
+    const c20 =  (m01 * m12 - m11 * m02);
+
+    const c01 = -(m10 * m22 - m20 * m12);
+    const c11 =  (m00 * m22 - m20 * m02);
+    const c21 = -(m00 * m12 - m10 * m02);
+
+    const c02 =  (m10 * m21 - m20 * m11);
+    const c12 = -(m00 * m21 - m20 * m01);
+    const c22 =  (m00 * m11 - m10 * m01);
+
+    const det = m00 * c00 + m01 * c01 + m02 * c02;
+    const invDet = Math.abs(det) > 1e-10 ? 1.0 / det : 1.0;
+
+    out[0] = c00 * invDet; out[1] = c10 * invDet; out[2] = c20 * invDet;
+    out[3] = c01 * invDet; out[4] = c11 * invDet; out[5] = c21 * invDet;
+    out[6] = c02 * invDet; out[7] = c12 * invDet; out[8] = c22 * invDet;
+    return out;
+  }
+
+  function mat4Perspective(out, fovy, aspect, near, far) {
+    const f = 1.0 / Math.tan(fovy * 0.5);
+    const nf = 1.0 / (near - far);
+    out.fill(0);
+    out[0] = f / aspect;
+    out[5] = f;
+    out[10] = (far + near) * nf;
+    out[11] = -1;
+    out[14] = 2 * far * near * nf;
+    return out;
+  }
+
+  function mat4LookAt(out, eye, target, up) {
+    let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+    let len = Math.hypot(zx, zy, zz) || 1;
+    zx /= len; zy /= len; zz /= len;
+
+    let xx = up[1] * zz - up[2] * zy;
+    let xy = up[2] * zx - up[0] * zz;
+    let xz = up[0] * zy - up[1] * zx;
+    len = Math.hypot(xx, xy, xz) || 1;
+    xx /= len; xy /= len; xz /= len;
+
+    const yx = zy * xz - zz * xy;
+    const yy = zz * xx - zx * xz;
+    const yz = zx * xy - zy * xx;
+
+    out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0;
+    out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0;
+    out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0;
+    out[12] = -(xx * eye[0] + xy * eye[1] + xz * eye[2]);
+    out[13] = -(yx * eye[0] + yy * eye[1] + yz * eye[2]);
+    out[14] = -(zx * eye[0] + zy * eye[1] + zz * eye[2]);
+    out[15] = 1;
+    return out;
+  }
+
+  function quatSlerp(out, a, b, t) {
+    let ax = a[0], ay = a[1], az = a[2], aw = a[3];
+    let bx = b[0], by = b[1], bz = b[2], bw = b[3];
+    let cosom = ax * bx + ay * by + az * bz + aw * bw;
+    if (cosom < 0) {
+      cosom = -cosom;
+      bx = -bx; by = -by; bz = -bz; bw = -bw;
+    }
+    let s0, s1;
+    if (1.0 - cosom > 1e-6) {
+      const omega = Math.acos(Math.min(cosom, 1.0));
+      const sinom = Math.sin(omega);
+      s0 = Math.sin((1.0 - t) * omega) / sinom;
+      s1 = Math.sin(t * omega) / sinom;
+    } else {
+      s0 = 1.0 - t;
+      s1 = t;
+    }
+    out[0] = s0 * ax + s1 * bx;
+    out[1] = s0 * ay + s1 * by;
+    out[2] = s0 * az + s1 * bz;
+    out[3] = s0 * aw + s1 * bw;
+    return out;
+  }
+
+  // -------------------- GLB Parser --------------------
+  const TYPE_COMPONENTS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
+  const COMP_ARRAY = {
+    5120: Int8Array,
+    5121: Uint8Array,
+    5122: Int16Array,
+    5123: Uint16Array,
+    5125: Uint32Array,
+    5126: Float32Array,
+  };
+
+  function parseGLB(arrayBuffer) {
+    const dv = new DataView(arrayBuffer);
+    const magic = dv.getUint32(0, true);
+    if (magic !== 0x46546c67) {
+      throw new Error('Invalid GLB header.');
+    }
+    const version = dv.getUint32(4, true);
+    if (version !== 2) {
+      throw new Error(`Unsupported glTF version: ${version}`);
+    }
+
+    let offset = 12;
+    let gltf = null;
+    let binChunk = null;
+
+    while (offset < arrayBuffer.byteLength) {
+      const chunkLength = dv.getUint32(offset, true);
+      const chunkType = dv.getUint32(offset + 4, true);
+      offset += 8;
+      if (chunkType === 0x4e4f534a) {
+        const jsonBytes = new Uint8Array(arrayBuffer, offset, chunkLength);
+        gltf = JSON.parse(new TextDecoder().decode(jsonBytes));
+      } else if (chunkType === 0x004e4942) {
+        binChunk = new Uint8Array(arrayBuffer, offset, chunkLength);
+      }
+      offset += chunkLength;
+    }
+
+    if (!gltf || !binChunk) {
+      throw new Error('Incomplete GLB chunks.');
+    }
+
+    function getAccessorData(accessorIndex) {
+      const acc = gltf.accessors[accessorIndex];
+      const bv = gltf.bufferViews[acc.bufferView];
+      const byteOffset = binChunk.byteOffset + (bv.byteOffset || 0) + (acc.byteOffset || 0);
+      const numComponents = TYPE_COMPONENTS[acc.type];
+      const TypedArr = COMP_ARRAY[acc.componentType];
+      const byteStride = bv.byteStride || 0;
+
+      if (byteStride && byteStride !== numComponents * TypedArr.BYTES_PER_ELEMENT) {
+        // De-interleave strided buffer view if needed
+        const out = new TypedArr(acc.count * numComponents);
+        const view = new DataView(binChunk.buffer, byteOffset, acc.count * byteStride);
+        for (let i = 0; i < acc.count; i++) {
+          for (let c = 0; c < numComponents; c++) {
+            const elemOff = i * byteStride + c * TypedArr.BYTES_PER_ELEMENT;
+            if (acc.componentType === 5126) out[i * numComponents + c] = view.getFloat32(elemOff, true);
+            else if (acc.componentType === 5123) out[i * numComponents + c] = view.getUint16(elemOff, true);
+            else if (acc.componentType === 5125) out[i * numComponents + c] = view.getUint32(elemOff, true);
+            else if (acc.componentType === 5121) out[i * numComponents + c] = view.getUint8(elemOff);
+          }
+        }
+        return { array: out, acc, numComponents };
+      }
+
+      const byteLen = acc.count * numComponents * TypedArr.BYTES_PER_ELEMENT;
+      const alignedBuf =
+        byteOffset % TypedArr.BYTES_PER_ELEMENT === 0
+          ? new TypedArr(binChunk.buffer, byteOffset, acc.count * numComponents)
+          : new TypedArr(binChunk.buffer.slice(byteOffset, byteOffset + byteLen));
+
+      return {
+        array: alignedBuf,
+        acc,
+        numComponents,
+      };
+    }
+
+    const materials = (gltf.materials || []).map((m) => {
+      const pbr = m.pbrMetallicRoughness || {};
+      return {
+        baseColorFactor: new Float32Array(pbr.baseColorFactor || [1, 1, 1, 1]),
+        metallicFactor: pbr.metallicFactor !== undefined ? pbr.metallicFactor : 0.0,
+        roughnessFactor: pbr.roughnessFactor !== undefined ? pbr.roughnessFactor : 0.5,
+        doubleSided: Boolean(m.doubleSided),
+      };
+    });
+    const defaultMaterial = {
+      baseColorFactor: new Float32Array([0.9, 0.9, 0.9, 1]),
+      metallicFactor: 0.0,
+      roughnessFactor: 0.5,
+      doubleSided: true,
+    };
+
+    // Upload meshes to WebGL VAOs
+    const gpuMeshes = (gltf.meshes || []).map((mesh) => {
+      return mesh.primitives.map((prim) => {
+        const pos = getAccessorData(prim.attributes.POSITION);
+        let norm = prim.attributes.NORMAL !== undefined ? getAccessorData(prim.attributes.NORMAL) : null;
+
+        // Compute flat normals if missing
+        if (!norm) {
+          const generated = new Float32Array(pos.array.length);
+          for (let i = 0; i < generated.length; i += 3) generated[i + 1] = 1;
+          norm = { array: generated, acc: { componentType: gl.FLOAT }, numComponents: 3 };
+        }
+
+        const vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+
+        const posBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, pos.array, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+
+        const normBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, norm.array, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(1);
+        gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+
+        let indexCount = pos.acc.count;
+        let indexType = 0;
+        let indexed = false;
+
+        if (prim.indices !== undefined) {
+          const idx = getAccessorData(prim.indices);
+          const idxBuf = gl.createBuffer();
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+          gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx.array, gl.STATIC_DRAW);
+          indexCount = idx.acc.count;
+          indexType = idx.acc.componentType;
+          indexed = true;
+        }
+
+        gl.bindVertexArray(null);
+
+        return {
+          vao,
+          mode: prim.mode !== undefined ? prim.mode : gl.TRIANGLES,
+          indexed,
+          indexCount,
+          indexType,
+          material: prim.material !== undefined ? materials[prim.material] : defaultMaterial,
+        };
+      });
+    });
+
+    const nodes = (gltf.nodes || []).map((n) => ({
+      name: n.name || '',
+      mesh: n.mesh,
+      children: n.children || [],
+      matrix: n.matrix ? new Float32Array(n.matrix) : null,
+      translation: new Float32Array(n.translation || [0, 0, 0]),
+      rotation: new Float32Array(n.rotation || [0, 0, 0, 1]),
+      scale: new Float32Array(n.scale || [1, 1, 1]),
+      localMatrix: mat4Identity(),
+      worldMatrix: mat4Identity(),
+      normalMatrix: new Float32Array(9),
+    }));
+
+    // Parse animations
+    const animations = (gltf.animations || []).map((anim) => {
+      const samplers = anim.samplers.map((s) => {
+        const input = getAccessorData(s.input);
+        const output = getAccessorData(s.output);
+        return {
+          times: input.array,
+          values: output.array,
+          interpolation: s.interpolation || 'LINEAR',
+          tMin: input.array[0],
+          tMax: input.array[input.array.length - 1],
+        };
+      });
+      return {
+        name: anim.name || '',
+        samplers,
+        channels: anim.channels
+          .filter((ch) => ch.target && ch.target.node !== undefined)
+          .map((ch) => ({
+            sampler: samplers[ch.sampler],
+            node: nodes[ch.target.node],
+            path: ch.target.path,
+          })),
+      };
+    });
+
+    const sceneIndex = gltf.scene !== undefined ? gltf.scene : 0;
+    const rootNodes = gltf.scenes && gltf.scenes[sceneIndex] ? gltf.scenes[sceneIndex].nodes : [];
+    const waterNode = nodes.find((n) => n.name.toLowerCase() === 'water' && n.mesh === undefined);
+
+    return {
+      nodes,
+      rootNodes,
+      gpuMeshes,
+      animations,
+      waterY: waterNode ? waterNode.translation[1] : 0.03,
+      waterRadius: waterNode ? Math.max(waterNode.scale[0], waterNode.scale[2]) * 0.55 : 5.0,
+    };
+  }
+
+  // -------------------- Camera & Orbit Controls --------------------
+  const camera = {
+    theta: 0.72,
+    phi: 1.22,
+    radius: 5.2,
+    target: [0.25, 1.15, 0.0],
+    eye: [0, 0, 0],
+  };
+
+  function updateCameraEye() {
+    const sinPhi = Math.sin(camera.phi);
+    camera.eye[0] = camera.target[0] + camera.radius * sinPhi * Math.cos(camera.theta);
+    camera.eye[1] = camera.target[1] + camera.radius * Math.cos(camera.phi);
+    camera.eye[2] = camera.target[2] + camera.radius * sinPhi * Math.sin(camera.theta);
+  }
+  updateCameraEye();
+
+  let pointerDown = false;
+  let panMode = false;
+  let lastX = 0, lastY = 0;
+
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('pointerdown', (e) => {
+    pointerDown = true;
+    panMode = e.button === 2 || e.button === 1 || e.shiftKey;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!pointerDown) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+
+    if (panMode || e.shiftKey) {
+      const panScale = camera.radius * 0.0016;
+      const rightX = -Math.sin(camera.theta);
+      const rightZ = Math.cos(camera.theta);
+      camera.target[0] -= dx * rightX * panScale;
+      camera.target[2] -= dx * rightZ * panScale;
+      camera.target[1] += dy * panScale;
+    } else {
+      camera.theta += dx * 0.007;
+      camera.phi = Math.max(0.08, Math.min(Math.PI * 0.495, camera.phi - dy * 0.007));
+    }
+    updateCameraEye();
+  });
+
+  const endPointer = () => { pointerDown = false; };
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    camera.radius = Math.max(1.2, Math.min(30.0, camera.radius * Math.exp(e.deltaY * 0.0012)));
+    updateCameraEye();
+  }, { passive: false });
+
+  // -------------------- Scene State & Animation --------------------
+  let activeModel = null;
+
+  function sampleAnimations(model, timeSec) {
+    const qA = [0, 0, 0, 1], qB = [0, 0, 0, 1];
+    for (const anim of model.animations) {
+      for (const ch of anim.channels) {
+        const s = ch.sampler;
+        const times = s.times;
+        const vals = s.values;
+        const n = times.length;
+        if (!n) continue;
+
+        const duration = s.tMax - s.tMin;
+        const t = duration > 1e-5 ? s.tMin + (((timeSec % duration) + duration) % duration) : s.tMin;
+
+        // Binary search keyframe interval
+        let lo = 0, hi = n - 1;
+        while (lo + 1 < hi) {
+          const mid = (lo + hi) >> 1;
+          if (times[mid] <= t) lo = mid;
+          else hi = mid;
+        }
+        const span = times[hi] - times[lo];
+        const alpha = span > 1e-6 && s.interpolation !== 'STEP' ? Math.max(0, Math.min(1, (t - times[lo]) / span)) : 0;
+
+        if (ch.path === 'rotation') {
+          const i0 = lo * 4, i1 = hi * 4;
+          qA[0] = vals[i0]; qA[1] = vals[i0 + 1]; qA[2] = vals[i0 + 2]; qA[3] = vals[i0 + 3];
+          qB[0] = vals[i1]; qB[1] = vals[i1 + 1]; qB[2] = vals[i1 + 2]; qB[3] = vals[i1 + 3];
+          quatSlerp(ch.node.rotation, qA, qB, alpha);
+        } else if (ch.path === 'translation' || ch.path === 'scale') {
+          const dst = ch.path === 'translation' ? ch.node.translation : ch.node.scale;
+          const i0 = lo * 3, i1 = hi * 3;
+          dst[0] = vals[i0] + (vals[i1] - vals[i0]) * alpha;
+          dst[1] = vals[i0 + 1] + (vals[i1 + 1] - vals[i0 + 1]) * alpha;
+          dst[2] = vals[i0 + 2] + (vals[i1 + 2] - vals[i0 + 2]) * alpha;
+        }
+      }
+    }
+  }
+
+  function updateNodeHierarchy(model, nodeIndex, parentWorld) {
+    const node = model.nodes[nodeIndex];
+    if (node.matrix && !model.animations.length) {
+      node.localMatrix.set(node.matrix);
+    } else {
+      mat4FromTRS(node.localMatrix, node.translation, node.rotation, node.scale);
+    }
+
+    if (parentWorld) {
+      mat4Multiply(node.worldMatrix, parentWorld, node.localMatrix);
+    } else {
+      node.worldMatrix.set(node.localMatrix);
+    }
+    mat3NormalFromMat4(node.normalMatrix, node.worldMatrix);
+
+    for (const childIdx of node.children) {
+      updateNodeHierarchy(model, childIdx, node.worldMatrix);
+    }
+  }
+
+  // -------------------- Resize & Render Loop --------------------
+  const projMat = new Float32Array(16);
+  const viewMat = new Float32Array(16);
+  const viewProjMat = new Float32Array(16);
+  const UP = [0, 1, 0];
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.floor(window.innerWidth * dpr));
+    const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  gl.enable(gl.DEPTH_TEST);
+  gl.clearColor(0xdd / 255, 0xe6 / 255, 0xee / 255, 1.0);
+
+  function frame(nowMs) {
+    requestAnimationFrame(frame);
+    resize();
+
+    const t = nowMs * 0.001;
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    if (!activeModel) return;
+
+    mat4Perspective(projMat, (45 * Math.PI) / 180, canvas.width / canvas.height, 0.1, 100.0);
+    mat4LookAt(viewMat, camera.eye, camera.target, UP);
+    mat4Multiply(viewProjMat, projMat, viewMat);
+
+    sampleAnimations(activeModel, t);
+    for (const rootIdx of activeModel.rootNodes) {
+      updateNodeHierarchy(activeModel, rootIdx, null);
+    }
+
+    // Draw meshes
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+    gl.useProgram(meshProg);
+    gl.uniformMatrix4fv(meshUniforms.viewProj, false, viewProjMat);
+    gl.uniform3fv(meshUniforms.cameraPos, camera.eye);
+
+    for (const node of activeModel.nodes) {
+      if (node.mesh === undefined) continue;
+      const prims = activeModel.gpuMeshes[node.mesh];
+      gl.uniformMatrix4fv(meshUniforms.model, false, node.worldMatrix);
+      gl.uniformMatrix3fv(meshUniforms.normalMatrix, false, node.normalMatrix);
+
+      for (const prim of prims) {
+        const mat = prim.material;
+        if (mat.doubleSided) gl.disable(gl.CULL_FACE);
+        else gl.enable(gl.CULL_FACE);
+
+        gl.uniform4fv(meshUniforms.baseColor, mat.baseColorFactor);
+        gl.uniform1f(meshUniforms.metallic, mat.metallicFactor);
+        gl.uniform1f(meshUniforms.roughness, mat.roughnessFactor);
+
+        gl.bindVertexArray(prim.vao);
+        if (prim.indexed) {
+          gl.drawElements(prim.mode, prim.indexCount, prim.indexType, 0);
+        } else {
+          gl.drawArrays(prim.mode, 0, prim.indexCount);
+        }
+      }
+    }
+
+    // Draw subtle pond surface
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.disable(gl.CULL_FACE);
+    gl.depthMask(false);
+    gl.useProgram(waterProg);
+    gl.uniformMatrix4fv(waterUniforms.viewProj, false, viewProjMat);
+    gl.uniform1f(waterUniforms.y, activeModel.waterY);
+    gl.uniform1f(waterUniforms.radius, activeModel.waterRadius);
+    gl.uniform3fv(waterUniforms.cameraPos, camera.eye);
+    gl.uniform1f(waterUniforms.time, t);
+    gl.bindVertexArray(waterVao);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.depthMask(true);
+    gl.bindVertexArray(null);
+  }
+  requestAnimationFrame(frame);
+
+  async function loadInitialSwan() {
+    try {
+      const res = await fetch('swan.glb');
+      if (!res.ok) throw new Error('swan.glb returned ' + res.status);
+      activeModel = parseGLB(await res.arrayBuffer());
+    } catch (err) {
+      showError('Failed to load swan.glb: ' + err.message);
+    }
+  }
+
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!file) return;
+    try {
+      errorBox.style.display = 'none';
+      activeModel = parseGLB(await file.arrayBuffer());
+    } catch (err) {
+      showError('Could not parse dropped file: ' + err.message);
+    }
+  });
+
+  loadInitialSwan();
+})();
+</script>
+
+</body>
+</html>
