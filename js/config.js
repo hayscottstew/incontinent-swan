@@ -22,6 +22,8 @@ export const CONFIG = {
     fov: 65,                   // degrees, vertical
     near: 0.3,
     far: 3000,
+    followDistance: 8,         // meters behind the player swan
+    followHeight: 2.8,         // meters above the player swan
   },
 
   sun: {
