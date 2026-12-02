@@ -128,7 +128,18 @@ async function main() {
     if (hud.fps < 40 && qualityIndex > 0) qualityIndex--;
   }
 
-  document.getElementById('loading').style.display = 'none';
+  //document.getElementById('loading').style.display = 'none';
+  // Display the start button after the game finishes loading Display custom loading screen.
+  const loading = document.getElementById('loading');
+  const startButton = document.getElementById('startButton');
+  document.getElementById('loadingText').textContent = 'Ready to play!';
+  document.getElementById('loadingBar').hidden = true;
+  startButton.hidden = false;
+  // Wait for the player to start the game.
+  await new Promise(resolve => startButton.addEventListener('click', resolve, { once: true }));
+  loading.style.display = 'none';
+  input.endFrame();
+
   let last = performance.now();
   let time = 0;
 

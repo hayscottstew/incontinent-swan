@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Incontinent Swan</title>
+<title>IBS: Irritable Bowel Swan</title>
 <link rel="icon" href="data:," />
 <style>
   html, body {
@@ -65,6 +65,18 @@
     color: #2b2a33;
   }
   #error { display: none; color: #8a1c1c; background: rgba(240, 232, 216, 0.95); padding: 24px; text-align: center; }
+
+  #loading {z-index: 100;background: #262e26; color: #e6e6c9;flex-direction: column; text-align: center;}
+  #loading h1 {font-family: Georgia, serif;font-size: clamp(30px, 5vw, 65px);letter-spacing: 4px;margin: 0;}
+  #loading p {font-size: 16px;margin: 10px;}
+  #loadingImage {width: 80%;height: 55vh;object-fit: contain;}
+  #loadingBar {width: 250px;height: 6px;background: #465743;border-radius: 8px;overflow: hidden;}
+  #loadingBar::after {content: "";display: block;width: 40%;height: 100%;background: #d4dca6;animation: loadingAnimation 1.5s infinite ease-in-out;}
+  @keyframes loadingAnimation {from { transform: translateX(-100%); }to { transform: translateX(350%); }}
+  #startButton {padding: 14px 50px;margin: 15px;font-size: 20px;font-weight: bold;background: #d4dca6;color: #262e26;border: none;border-radius: 6px;cursor: pointer;transition: 0.2s;}
+  #startButton:hover {background: #ffffff;transform: scale(1.05);}
+  #loading [hidden] {display: none;}
+  #error {z-index: 101;}
 </style>
 </head>
 <body>
@@ -74,7 +86,14 @@
 <div id="hud"></div>
 <div id="help"></div>
 <div id="credit">Map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &middot; Heights: City of Albuquerque GIS</div>
-<div id="loading">Loading campus&hellip;</div>
+<div id="loading">
+  <h1>IBS: Irritable Bowel Swan<h1>
+  <p>Eat. Fly. Poop on UNM campus.</p>
+  <img id="loadingImage" src="assets/textures/loading.png" alt="Swan at the Duck Pond">
+  <p id="loadingText">Loading campus...</p>
+  <div id="loadingBar"></div>
+  <button id="startButton" hidden>START GAME</button>
+</div>
 <div id="error"></div>
 <script type="module" src="js/game.js"></script>
 </body>
