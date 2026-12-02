@@ -1,5 +1,6 @@
 
 import { world } from './world.js';
+import { pointInRings, closestPointOnRing } from './campus.js';
 import { createMesh, sphereGeometry } from './meshes.js';
 import { loadTexture } from './textures.js';
 import { chain, translate, rotateX, rotateY, rotateZ, scale } from './math.js';
@@ -264,16 +265,52 @@ export async function createFood(gl, campus) {
     soundTimer = setTimeout(stopSound, 4000);
   }
 
-  // Food type, X offset and Z offset relative to the campus spawn.
-  const starts = [
-    ['guts', -3, -3],
-    ['pizza', 3, -3],
-    ['fish', -3, 3],
-    ['diaper', 3, 3]
-  ];
+  
+  // Number of food objects generated around the map.
+  //const foodCount = 10;
+  const foodTypes = Object.keys(FILES);
+
+  // Gets the boundaries of the playable campus.
+  const minX = Math.min(...campus.outline.map(p => p[0]));
+  const maxX = Math.max(...campus.outline.map(p => p[0]));
+  const minZ = Math.min(...campus.outline.map(p => p[1]));
+  const maxZ = Math.max(...campus.outline.map(p => p[1]));
+
+  // Generates random food types and valid locations.
+  function generateFoodPositions() {
+    //15-45 food items generated randomly on the map
+    const foodCount = Math.floor(Math.random() * 31) + 15;
+    const starts = [];
+
+    // Limits attempts to prevent an infinite loop.
+    for (let i = 0; i < 5000 && starts.length < foodCount; i++) {
+      const x = minX + Math.random() * (maxX - minX);
+      const z = minZ + Math.random() * (maxZ - minZ);
+
+      // Prevents food from spawning outside the campus.
+      if (!pointInRings(x, z, [campus.outline])) continue;
+
+      // Keeps food away from the map boundary.
+      if (closestPointOnRing(x, z, campus.outline).distance < 1) continue;
+
+      // Prevents food from spawning inside buildings.
+      if (world.buildingAt(x, z)) continue;
+
+      // Prevents food from spawning underneath trees.
+      if (campus.trees.some(t => Math.hypot(t.x-x, t.z-z) < t.radius)) continue;
+
+      // Keeps food at least five meters apart.
+      if (starts.some(([type, px, pz]) => Math.hypot(px-x, pz-z) < 5)) continue;
+
+      // Randomly selects one of the four food types.
+      const type = foodTypes[Math.floor(Math.random() * foodTypes.length)];
+      starts.push([type, x, z]);
+    }
+    return starts;
+  }
 
   // Controls the overall size of the food objects.
-  const size = 1.5;
+  const size = 2.5;
 
   // Approximate colors for ray-traced reflections and shadows.
   const rtColors = {
@@ -290,8 +327,9 @@ export async function createFood(gl, campus) {
     pieces.length = 0;
 
     // Creates and registers each food object with the existing world.
-    starts.forEach(([type,dx,dz], id) => {
-      const x = campus.spawn.x+dx, z = campus.spawn.z+dz;
+    generateFoodPositions().forEach(([type,x,z], id) => {
+      const floating = world.isOverWater(x, z);
+      const startYaw = Math.random() * Math.PI * 2;
       const p = {
         id,
         type,
@@ -304,22 +342,12 @@ export async function createFood(gl, campus) {
         update() {
           const t = world.time;
 
-          // Moves the food slightly to simulate floating on water.
-          this.position = [
-            x+0.04*Math.sin(t+id),
-            0.025+0.012*Math.sin(1.7*t+id),
-            z+0.04*Math.cos(t+id)
-          ];
+          // Food floats on water and remains stationary on land.
+          this.position = floating ? [x +0.04*Math.sin(t+id),0.025+0.012*Math.sin(1.7*t+id),z+0.04*Math.cos(t+id)] : [x,0.01,z];
 
-          // Slowly rotates and rocks the food.
-          const yaw = id*0.8+0.09*Math.sin(t*0.55+id);
-          const root = chain(
-            translate(...this.position),
-            rotateY(yaw),
-            rotateX(0.04*Math.sin(t+id)),
-            rotateZ(0.04*Math.cos(t+id)),
-            scale(size,size,size)
-          );
+          // Random rotation with rocking movement only on water. stays still on land
+          const yaw = startYaw + (floating ? 0.09*Math.sin(t*0.55+id) : 0);
+          const root = chain(translate(...this.position),rotateY(yaw),rotateX(floating ? 0.04*Math.sin(t+id) : 0),rotateZ(floating ? 0.04*Math.cos(t+id) : 0),scale(size,size,size));
 
           // Applies the food object's transformation to each mesh part.
           this.parts = models[type].map(part => ({
@@ -327,14 +355,14 @@ export async function createFood(gl, campus) {
             matrix: chain(root, part.local)
           }));
 
-          // Uses an approximate ellipsoid for ray-traced rendering.
-          this.rtShapes = [{
+          // Limits food ray-tracing shapes to leave room for other objects.
+          this.rtShapes = id < 12 ? [{
             center: [this.position[0],this.position[1]+0.065,this.position[2]],
             radii: [0.16*size,0.06*size,0.21*size],
             yaw,
             color: rtColors[type],
             gloss: type === 'guts' ? 0.8 : 0.15
-          }];
+          }] : [];
         }
       };
       // Initializes the food transformation and adds it to the world.
