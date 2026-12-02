@@ -1,0 +1,212 @@
+{
+  "_comment": [
+    "Per-building overrides used by generate_campus.py.",
+    "Heights normally come from the City of Albuquerque building footprints (2010 LiDAR, HEIGHT in feet,",
+    "converted to meters). 'height' here (meters) overrides that and says why in 'height_note'.",
+    "style picks the wall texture: pueblo, modern, chapel, brick, garage, house. tint multiplies the wall color.",
+    "parts adds stepped massing on top of the OSM footprint. rect = [u0, v0, u1, v1] in meters in the",
+    "building's own axes (u along its longest wall, pointing roughly east; v roughly south; origin at the",
+    "footprint's center), cut to the outline. Positions were read off the",
+    "City's 2020 aerial photos; heights follow published story counts, scaled so the average over the",
+    "footprint stays close to the LiDAR height."
+  ],
+  "Centennial Engineering Center": {
+    "style": "modern"
+  },
+  "Science and Mathematics Learning Center": {
+    "style": "modern"
+  },
+  "Dane Smith Hall": {
+    "style": "modern"
+  },
+  "Physics, Astronomy & Interdisciplinary Science Center (PAIS)": {
+    "style": "modern"
+  },
+  "McKinnon Center for Management": {
+    "style": "modern"
+  },
+  "Collaborative Teaching and Learning Building": {
+    "style": "modern"
+  },
+  "Farris Engineering Center": {
+    "style": "modern",
+    "height": 9,
+    "height_note": "LiDAR gives 3.9 m measured from the uphill plaza; the building drops to a 4-story face downhill (renovated 2017). 9 m is a middle value for the flat game ground, close to its neighbor Mechanical Engineering (LiDAR 7.6 m, same roof elevation)."
+  },
+  "Electrical & Computer Engineering": {
+    "style": "modern"
+  },
+  "Hibben Center for Archaeology Research": {
+    "style": "modern"
+  },
+  "Scholes Hall": {
+    "tint": [
+      0.92,
+      0.85,
+      0.76
+    ],
+    "height": 8,
+    "height_note": "Two-story wings (LiDAR average for the whole building 8.2 m). The three-story central block and the two towers flanking its south entrance are parts.",
+    "parts": [
+      {
+        "name": "Scholes Hall",
+        "height": 11.5,
+        "rect": [
+          -17,
+          -10,
+          18,
+          1
+        ]
+      },
+      {
+        "name": "Scholes Hall",
+        "height": 13.5,
+        "rect": [
+          -17,
+          0.5,
+          -11.5,
+          7
+        ]
+      },
+      {
+        "name": "Scholes Hall",
+        "height": 13.5,
+        "rect": [
+          12.5,
+          0.5,
+          18,
+          7
+        ]
+      }
+    ]
+  },
+  "Alumni Memorial Chapel": {
+    "style": "chapel",
+    "height": 5.5,
+    "height_note": "Low south side hall; the nave, the west facade towers and the east clerestory are parts (LiDAR average 7.3 m).",
+    "parts": [
+      {
+        "name": "Alumni Memorial Chapel",
+        "height": 8,
+        "rect": [
+          -15,
+          -7,
+          14,
+          1
+        ]
+      },
+      {
+        "name": "Alumni Memorial Chapel",
+        "height": 9.5,
+        "rect": [
+          -15,
+          -7,
+          -11.3,
+          1.5
+        ]
+      },
+      {
+        "name": "Alumni Memorial Chapel",
+        "height": 10,
+        "rect": [
+          9,
+          -7,
+          14,
+          3
+        ]
+      }
+    ]
+  },
+  "Ford Utilities Center": {
+    "height": 5,
+    "tint": [
+      0.95,
+      0.88,
+      0.8
+    ],
+    "height_note": "One-story annexes; the boiler hall and the cooling-tower block are parts (LiDAR average 8.4 m). The aerial photos show only short roof vents, no tall chimney.",
+    "parts": [
+      {
+        "name": "Ford Utilities Center",
+        "height": 11,
+        "rect": [
+          -18,
+          -17,
+          10,
+          12
+        ]
+      },
+      {
+        "name": "Ford Utilities Center",
+        "height": 8.5,
+        "rect": [
+          10,
+          -19,
+          27.5,
+          3
+        ]
+      }
+    ],
+    "style": "pueblo"
+  },
+  "Chilled Water Plant": {
+    "style": "brick"
+  },
+  "Yale Parking Garage": {
+    "style": "garage"
+  },
+  "Humanities & Social Sciences Complex": {
+    "style": "garage"
+  },
+  "Zimmerman Library": {
+    "tint": [
+      0.86,
+      0.78,
+      0.72
+    ]
+  },
+  "Carlisle Gym": {},
+  "Anthropology Building": {
+    "tint": [
+      0.9,
+      0.82,
+      0.73
+    ]
+  },
+  "Center for the Arts": {
+    "tint": [
+      0.88,
+      0.8,
+      0.74
+    ]
+  },
+  "Centennial Library": {
+    "height": 5,
+    "height_note": "Library is underground; this is the entrance pavilion (no LiDAR footprint)."
+  },
+  "Engineering & Science Computer Pod": {
+    "style": "modern"
+  },
+  "The Center of the Universe": {
+    "height": 3,
+    "style": "chapel"
+  },
+  "Bandelier Hall Covered Walkway": {
+    "canopy": true
+  },
+  "Hodgin Hall": {
+    "tint": [
+      0.9,
+      0.82,
+      0.72
+    ]
+  },
+  "Logan Hall": {
+    "tint": [
+      0.82,
+      0.7,
+      0.58
+    ],
+    "style": "pueblo"
+  }
+}

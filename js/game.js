@@ -1,0 +1,148 @@
+// Entry point: loads the campus, builds the ray tracer's scene data, creates the
+// player (temporary WASD movement), the camera and the ducks, and runs the frame loop.
+
+import { CONFIG } from './config.js';
+import { input } from './input.js';
+import { world } from './world.js';
+import { loadCampus } from './campus.js';
+import { buildRTScene } from './rtscene.js';
+import { loadTexture, createTexture, loadWallTextureArray } from './textures.js';
+import { createRenderer } from './renderer.js';
+import { createPlayer } from './player.js';
+import { createCamera } from './camera.js';
+import { createDuckFamily } from './ducks.js';
+import { createHud } from './hud.js';
+import { createLabels } from './labels.js';
+import { createMinimap } from './minimap.js';
+
+const canvas = document.getElementById('glcanvas');
+const params = new URLSearchParams(location.search);
+
+function showError(message) {
+  const box = document.getElementById('error');
+  box.style.display = 'flex';
+  box.textContent = message;
+  console.error(message);
+}
+
+// landuse.png is data, not a picture: load it without color management or
+// premultiplied alpha so the channel values arrive exactly as written.
+async function loadDataImage(gl, url) {
+  const blob = await (await fetch(url)).blob();
+  const bitmap = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  return createTexture(gl, bitmap, { repeat: false });
+}
+
+async function loadTextures(gl) {
+  const T = 'assets/textures/';
+  const styles = ['pueblo', 'modern', 'chapel', 'brick', 'garage', 'house'];
+  const [ground, path, grass, road, roof, foliage, landuse, walls] = await Promise.all([
+    loadTexture(gl, T + 'ground_orange.jpg'),
+    loadTexture(gl, T + 'path_cream.jpg'),
+    loadTexture(gl, T + 'grass.jpg'),
+    loadTexture(gl, T + 'road.jpg'),
+    loadTexture(gl, T + 'roof.jpg'),
+    loadTexture(gl, T + 'foliage.jpg'),
+    loadDataImage(gl, 'assets/maps/landuse.png'),
+    loadWallTextureArray(gl, styles.map((s, i) => ({ color: `${T}wall_${i}_${s}.jpg`, gloss: `${T}wall_${i}_${s}_gloss.png` }))),
+  ]);
+  return { ground, path, grass, road, roof, foliage, landuse, walls };
+}
+
+async function main() {
+  // 'high-performance' asks laptops with two GPUs for the faster one.
+  const gl = canvas.getContext('webgl2', { antialias: CONFIG.antialias, alpha: false, powerPreference: 'high-performance' });
+  if (!gl) {
+    showError('This page needs WebGL 2. Try a recent Chrome, Edge, Firefox or Safari.');
+    return;
+  }
+
+  const [campus, textures] = await Promise.all([loadCampus(gl), loadTextures(gl)]);
+  world.init(campus);
+  const rt = buildRTScene(gl, campus);
+  console.log('ray tracer scene:', rt.stats);
+  const renderer = createRenderer(gl, { campus, rt, textures });
+
+  const player = createPlayer(campus.spawn);
+  world.player = player;
+  createDuckFamily(gl, campus.pond);
+
+  const camera = createCamera();
+  world.camera = camera;
+  const hud = createHud();
+  const labels = createLabels(document.getElementById('labels'));
+  const minimap = createMinimap(document.getElementById('minimap'));
+  input.attachMouse(canvas);
+
+  let qualityIndex = params.has('quality') ? Number(params.get('quality')) : CONFIG.defaultQuality;
+  let autoQuality = !params.has('quality');
+  let rayTracedView = params.get('rt') === '1';
+  window.world = world;   // handy for poking around in the browser console
+
+  // Debug / screenshots: ?pose=x,y,z,headingDeg,pitchDeg puts the player there.
+  if (params.has('pose')) {
+    const [x, y, z, h, pitch] = params.get('pose').split(',').map(Number);
+    player.position = [x, y, z];
+    player.heading = (h * Math.PI) / 180;
+    player.pitch = ((pitch || 0) * Math.PI) / 180;
+  }
+
+  function resize() {
+    const scale = Math.min(window.devicePixelRatio || 1, CONFIG.maxPixelRatio) * CONFIG.quality[qualityIndex].renderScale;
+    const w = Math.max(1, Math.floor(canvas.clientWidth * scale));
+    const h = Math.max(1, Math.floor(canvas.clientHeight * scale));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  }
+
+  function handleKeys() {
+    if (input.wasPressed('KeyT')) rayTracedView = !rayTracedView;
+    if (input.wasPressed('KeyQ')) {
+      qualityIndex = (qualityIndex + 1) % CONFIG.quality.length;
+      autoQuality = false;
+    }
+    if (input.wasPressed('KeyH')) hud.toggleHelp();
+    if (input.wasPressed('KeyL')) labels.toggle();
+    if (input.wasPressed('KeyM')) minimap.toggle();
+    if (input.wasPressed('KeyR')) Object.assign(player, createPlayer(campus.spawn));
+    if (input.isDown('BracketLeft')) CONFIG.sun.elevationDeg = Math.max(3, CONFIG.sun.elevationDeg - 1);
+    if (input.isDown('BracketRight')) CONFIG.sun.elevationDeg = Math.min(80, CONFIG.sun.elevationDeg + 1);
+    if (input.isDown('Comma')) CONFIG.sun.azimuthDeg -= 2;
+    if (input.isDown('Period')) CONFIG.sun.azimuthDeg += 2;
+  }
+
+  // Step down a quality preset if the first seconds run slowly (checked at 3 s and 6 s).
+  let fpsChecks = 0;
+  function adjustQuality(time) {
+    if (!autoQuality || rayTracedView || time < 3 + fpsChecks * 3 || fpsChecks >= 2) return;
+    fpsChecks++;
+    if (hud.fps < 40 && qualityIndex > 0) qualityIndex--;
+  }
+
+  document.getElementById('loading').style.display = 'none';
+  let last = performance.now();
+  let time = 0;
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    time += dt;
+
+    handleKeys();
+    player.update(dt);
+    world.update(dt);
+    resize();
+    camera.update(player, canvas.width / canvas.height);
+
+    const quality = CONFIG.quality[qualityIndex];
+    renderer.render({ camera, time, quality, objects: world.objects, rayTracedView }, canvas.width, canvas.height);
+    hud.update(dt, { player, quality, rayTracedView });
+    labels.update(camera, canvas.clientWidth, canvas.clientHeight);
+    minimap.update(player);
+    adjustQuality(time);
+    input.endFrame();
+  }
+  requestAnimationFrame(frame);
+}
+
+main().catch((err) => showError('Could not start: ' + err.message));

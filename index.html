@@ -4,57 +4,78 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Incontinent Swan</title>
+<link rel="icon" href="data:," />
 <style>
   html, body {
     margin: 0;
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: #dde6ee;
+    background: #9aa1b5;
     font-family: system-ui, -apple-system, sans-serif;
-    user-select: none;
   }
   canvas {
     display: block;
     width: 100%;
     height: 100%;
-    cursor: grab;
     touch-action: none;
   }
-  canvas:active { cursor: grabbing; }
-  #hud {
+  #hud, #help, #credit {
     position: fixed;
-    left: 14px;
-    bottom: 12px;
-    padding: 6px 10px;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.72);
-    backdrop-filter: blur(6px);
-    color: #2c3a47;
+    color: #2b2a33;
+    background: rgba(240, 232, 216, 0.72);
+    border-radius: 6px;
+    padding: 5px 9px;
     font-size: 12px;
+    line-height: 1.45;
     pointer-events: none;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
   }
-  #error {
+  #hud { left: 12px; top: 10px; white-space: pre; }
+  #help { left: 12px; bottom: 10px; }
+  #credit { right: 10px; bottom: 10px; font-size: 11px; pointer-events: auto; max-width: 290px; text-align: right; }
+  #credit a { color: inherit; }
+  #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .label {
+    position: absolute;
+    left: 0;
+    top: 0;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(240, 232, 216, 0.82);
+    color: #3a2a22;
+    font-size: 12px;
+    white-space: nowrap;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  }
+  #minimap {
+    position: fixed;
+    right: 12px;
+    top: 10px;
+    border-radius: 8px;
+    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
+    pointer-events: none;
+  }
+  #loading, #error {
     position: fixed;
     inset: 0;
-    display: none;
+    display: flex;
     align-items: center;
     justify-content: center;
-    padding: 24px;
-    color: #991b1b;
-    background: rgba(221, 230, 238, 0.95);
-    font-size: 14px;
-    text-align: center;
+    font-size: 15px;
+    color: #2b2a33;
   }
+  #error { display: none; color: #8a1c1c; background: rgba(240, 232, 216, 0.95); padding: 24px; text-align: center; }
 </style>
 </head>
 <body>
 <canvas id="glcanvas"></canvas>
-<div id="hud">Drag to orbit · Right-drag / Shift-drag to pan · Scroll to zoom </div>
+<div id="labels"></div>
+<canvas id="minimap"></canvas>
+<div id="hud"></div>
+<div id="help"></div>
+<div id="credit">Map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &middot; Heights: City of Albuquerque GIS</div>
+<div id="loading">Loading campus&hellip;</div>
 <div id="error"></div>
-
-<script type="module" src="js/main.js"></script>
-
+<script type="module" src="js/game.js"></script>
 </body>
 </html>
