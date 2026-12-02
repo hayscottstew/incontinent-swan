@@ -8,15 +8,34 @@ export const CONFIG = {
     mapExtent: 840,            // landuse.png covers -420..420 m (must match generate_campus.py)
   },
 
-  // Temporary WASD movement (js/player.js) until the swan is ready.
-  player: {
-    startHeight: 25,           // meters above the ground at the start (over the Duck Pond)
-    moveSpeed: 20,             // meters per second while a movement key is held
-    mouseSensitivity: 0.004,   // radians per pixel of mouse drag
-    turnSpeed: 1.6,            // radians per second with the arrow keys
-    minHeight: 1.5,
-    maxHeight: 200,
-  },
+    // Swan flight.
+    player: {
+      // Starting state
+      startHeight: 25,
+      startSpeed: 18,
+
+      // Forward speed
+      minSpeed: 8,
+      maxSpeed: 35,
+      acceleration: 12,
+
+      // Steering
+      turnSpeed: 1.6,
+
+      // Vertical flight
+      gravity: 7.0,
+      flapStrength: 5.5,
+      maxRiseSpeed: 10,
+      maxFallSpeed: 12,
+
+      // Collision / altitude
+      minClearance: 1.5,
+      collisionRadius: 0.8,
+      maxHeight: 200,
+
+      // Smooth camera pitch when climbing/falling
+      pitchResponse: 5.0,
+    },
 
   camera: {
     fov: 65,                   // degrees, vertical

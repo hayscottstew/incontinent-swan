@@ -1,57 +1,143 @@
-// Temporary movement, until the swan and its movement (a teammate's part) are ready.
-// WASD moves, Space / Shift go up / down, drag the mouse (or use the arrow keys) to look.
-// No physics: you move at a fixed speed while a key is held and stop when you let go.
-// Coordinates: heading 0 = north (-Z), increasing clockwise; pitch > 0 looks up.
+// Arcade-style swan flight.
+// The swan always moves forward, slowly loses altitude to gravity,
+// Space flaps upward, A/D turn, and W/S adjust forward speed.
 
 import { CONFIG } from './config.js';
 import { input } from './input.js';
+import { world } from './world.js';
 
 // Starts a little behind the Duck Pond, looking across it.
 export function createPlayer(spawn) {
   const back = 45;
+
   return {
-    position: [spawn.x - Math.sin(spawn.heading) * back, CONFIG.player.startHeight, spawn.z + Math.cos(spawn.heading) * back],
+    position: [
+      spawn.x - Math.sin(spawn.heading) * back,
+      CONFIG.player.startHeight,
+      spawn.z + Math.cos(spawn.heading) * back,
+    ],
+
     heading: spawn.heading,
-    pitch: -0.3,
+    pitch: 0,
+
+    speed: CONFIG.player.startSpeed,
+    verticalVelocity: 0,
+    started: false,
 
     update(dt) {
       const P = CONFIG.player;
 
-      // Look around.
-      if (input.mouse.dragging) {
-        this.heading += input.mouse.dx * P.mouseSensitivity;
-        this.pitch -= input.mouse.dy * P.mouseSensitivity;
-      }
-      if (input.isDown('ArrowLeft')) this.heading -= P.turnSpeed * dt;
-      if (input.isDown('ArrowRight')) this.heading += P.turnSpeed * dt;
-      if (input.isDown('ArrowUp')) this.pitch += P.turnSpeed * dt;
-      if (input.isDown('ArrowDown')) this.pitch -= P.turnSpeed * dt;
-      this.pitch = Math.max(-1.4, Math.min(1.4, this.pitch));
+      const flapPressed = input.wasPressed('Space');
 
-      // Move along the ground in the direction we face (looking up or down does not
-      // change the walking direction), plus straight up and down.
-      const forward = [Math.sin(this.heading), 0, -Math.cos(this.heading)];
-      const right = [Math.cos(this.heading), 0, Math.sin(this.heading)];
-      const move = [0, 0, 0];
-      const add = (v, s) => { move[0] += v[0] * s; move[1] += v[1] * s; move[2] += v[2] * s; };
-      if (input.isDown('KeyW')) add(forward, 1);
-      if (input.isDown('KeyS')) add(forward, -1);
-      if (input.isDown('KeyD')) add(right, 1);
-      if (input.isDown('KeyA')) add(right, -1);
-      if (input.isDown('Space')) move[1] += 1;
-      if (input.isDown('ShiftLeft') || input.isDown('ShiftRight')) move[1] -= 1;
-
-      const length = Math.hypot(move[0], move[1], move[2]);
-      if (length > 0) {
-        const step = (P.moveSpeed * dt) / length;   // same speed in every direction
-        for (let i = 0; i < 3; i++) this.position[i] += move[i] * step;
+      // Wait for the first flap before starting the game
+      if (!this.started) {
+        if (!flapPressed) {
+          return;
+        }
+        this.started = true;
       }
 
-      // Stay above the ground and over the map.
+      // TURNING
+      let turnInput = 0;
+
+      if (input.isDown('KeyA') || input.isDown('ArrowLeft')) {
+        turnInput -= 1;
+      }
+
+      if (input.isDown('KeyD') || input.isDown('ArrowRight')) {
+        turnInput += 1;
+      }
+
+      this.heading += turnInput * P.turnSpeed * dt;
+
+      if (this.heading > Math.PI) {
+        this.heading -= Math.PI * 2;
+      }
+
+      if (this.heading < -Math.PI) {
+        this.heading += Math.PI * 2;
+      }
+
+      // SPEED / THROTTLE
+      if (input.isDown('KeyW')) {
+        this.speed += P.acceleration * dt;
+      }
+
+      if (input.isDown('KeyS')) {
+        this.speed -= P.acceleration * dt;
+      }
+
+      this.speed = Math.max(P.minSpeed, Math.min(P.maxSpeed, this.speed));
+
+      // FLAPPING
+      if (flapPressed) {
+        this.verticalVelocity += P.flapStrength;
+      }
+
+      // GRAVITY
+      this.verticalVelocity -= P.gravity * dt;
+
+      this.verticalVelocity = Math.max(
+        -P.maxFallSpeed,
+        Math.min(P.maxRiseSpeed, this.verticalVelocity)
+      );
+
+      // FORWARD FLIGHT
+      const forwardX = Math.sin(this.heading);
+      const forwardZ = -Math.cos(this.heading);
+
+      this.position[0] += forwardX * this.speed * dt;
+      this.position[2] += forwardZ * this.speed * dt;
+      this.position[1] += this.verticalVelocity * dt;
+
+      // MAP BOUNDARIES
       const limit = CONFIG.world.mapExtent / 2;
+
       this.position[0] = Math.max(-limit, Math.min(limit, this.position[0]));
       this.position[2] = Math.max(-limit, Math.min(limit, this.position[2]));
-      this.position[1] = Math.max(P.minHeight, Math.min(P.maxHeight, this.position[1]));
+
+      // BUILDING COLLISION
+      const collision = world.pushOutOfBuildings(
+        this.position,
+        P.collisionRadius
+      );
+
+      if (collision?.roof) {
+        const roofHeight = collision.building.top + P.minClearance;
+
+        if (this.position[1] < roofHeight) {
+          this.position[1] = roofHeight;
+          this.verticalVelocity = Math.max(0, this.verticalVelocity);
+        }
+      }
+
+      // GROUND / ROOF HEIGHT
+      const minimumHeight =
+        world.surfaceHeightAt(this.position[0], this.position[2]) +
+        P.minClearance;
+
+      if (this.position[1] < minimumHeight) {
+        this.position[1] = minimumHeight;
+
+        if (this.verticalVelocity < 0) {
+          this.verticalVelocity = 0;
+        }
+      }
+
+      this.position[1] = Math.min(P.maxHeight, this.position[1]);
+
+      // CAMERA PITCH FEEDBACK
+      const targetPitch = Math.max(
+        -0.35,
+        Math.min(
+          0.45,
+          (this.verticalVelocity / P.maxRiseSpeed) * 0.45
+        )
+      );
+
+      const pitchBlend = 1 - Math.exp(-P.pitchResponse * dt);
+
+      this.pitch += (targetPitch - this.pitch) * pitchBlend;
     },
   };
 }
