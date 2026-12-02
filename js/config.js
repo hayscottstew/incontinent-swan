@@ -37,6 +37,15 @@ export const CONFIG = {
       pitchResponse: 5.0,
     },
 
+  poop: {
+    foodGain: 20,              // percent gained per successful meal
+    releaseCost: 4,           // percent used per poop release
+    gravity: 9.81,             // m/s^2
+    forwardInheritance: 0.85, // fraction of the swan's forward speed
+    maxDrops: 8,              // bounded mesh / ray-tracing cost
+    splatLifetime: 25,        // seconds after impact
+  },
+
   camera: {
     fov: 65,                   // degrees, vertical
     near: 0.3,
@@ -70,7 +79,7 @@ export const CONFIG = {
 
   rt: {
     gridCellSize: 16,          // meters per cell of the ray tracer's uniform grid
-    maxDynamicShapes: 24,      // moving ellipsoids (swan, ducks, teammates' objects)
+    maxDynamicShapes: 32,      // existing 23 shapes + up to 8 poop shapes
   },
 };
 
