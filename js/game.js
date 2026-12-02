@@ -12,6 +12,7 @@ import { createPlayer } from './player.js';
 import { createCamera } from './camera.js';
 import { createDuckFamily } from './ducks.js';
 import { createFood } from './food.js';
+import { createPoop } from './poop.js';
 import { fetchSwan, createSwanModel, addPondSwan, addPlayerSwan } from './swan.js';
 import { createHud } from './hud.js';
 import { createLabels } from './labels.js';
@@ -71,6 +72,8 @@ async function main() {
 
   const player = createPlayer(campus.spawn);
   world.player = player;
+  const poop = await createPoop(gl, player);
+  world.poop = poop;
   createDuckFamily(gl, campus.pond);
   const swanModel = createSwanModel(gl, swanBuf);
   addPondSwan(swanModel, campus.pond, player);
@@ -109,11 +112,18 @@ async function main() {
       qualityIndex = (qualityIndex + 1) % CONFIG.quality.length;
       autoQuality = false;
     }
-    if (input.wasPressed('KeyE')) {food.eatNear(player.position, 2.2);}
+    if (input.wasPressed('KeyE')) {
+      const eatenId = food.eatNear(player.position, 2.2);
+      if (eatenId !== null) poop.onEat(); // Food ID 0 is also a successful eat.
+    }
+    if (input.wasPressed('KeyP')) poop.release();
     if (input.wasPressed('KeyH')) hud.toggleHelp();
     if (input.wasPressed('KeyL')) labels.toggle();
     if (input.wasPressed('KeyM')) minimap.toggle();
-    if (input.wasPressed('KeyR')) Object.assign(player, createPlayer(campus.spawn));
+    if (input.wasPressed('KeyR')) {
+      Object.assign(player, createPlayer(campus.spawn));
+      poop.reset();
+    }
     if (input.isDown('BracketLeft')) CONFIG.sun.elevationDeg = Math.max(3, CONFIG.sun.elevationDeg - 1);
     if (input.isDown('BracketRight')) CONFIG.sun.elevationDeg = Math.min(80, CONFIG.sun.elevationDeg + 1);
     if (input.isDown('Comma')) CONFIG.sun.azimuthDeg -= 2;
@@ -151,13 +161,14 @@ async function main() {
 
     handleKeys();
     player.update(dt);
+    poop.update(dt);
     world.update(dt);
     resize();
     camera.update(player, canvas.width / canvas.height);
 
     const quality = CONFIG.quality[qualityIndex];
     renderer.render({ camera, time, quality, objects: world.objects, rayTracedView }, canvas.width, canvas.height);
-    hud.update(dt, { player, quality, rayTracedView });
+    hud.update(dt, { player, quality, rayTracedView, poop });
     labels.update(camera, canvas.clientWidth, canvas.clientHeight);
     minimap.update(player);
     adjustQuality(time);
