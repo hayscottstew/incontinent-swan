@@ -2,6 +2,7 @@ export const MESH_VS = `#version 300 es
 layout(location = 0) in vec3 a_position;
 layout(location = 1) in vec3 a_normal;
 
+
 uniform mat4 u_viewProj;
 uniform mat4 u_model;
 uniform mat3 u_normalMatrix;

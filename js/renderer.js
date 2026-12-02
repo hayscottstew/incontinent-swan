@@ -15,10 +15,20 @@ import * as SHADERS from './glsl/programs.js';
 
 // Every texture gets a fixed texture unit for the whole run.
 const UNITS = {
-  u_rtObjects: 0, u_rtEdges: 1, u_rtGrid: 2, u_rtItems: 3,
-  u_wallArray: 4, u_roofTex: 5, u_landuse: 6,
-  u_texGround: 7, u_texPath: 8, u_texGrass: 9, u_texRoad: 10, u_foliageTex: 11,
+  u_rtObjects: 0,
+  u_rtEdges: 1,
+  u_rtGrid: 2,
+  u_rtItems: 3,
+  u_wallArray: 4,
+  u_roofTex: 5,
+  u_landuse: 6,
+  u_texGround: 7,
+  u_texPath: 8,
+  u_texGrass: 9,
+  u_texRoad: 10,
+  u_foliageTex: 11,
   u_groundShadow: 12,
+  u_objectTex: 13,
 };
 const RT_IMAGE_UNIT = 14; // the ray-traced view's offscreen image
 const SPARE_UNIT = 15;    // left active so later texture uploads cannot disturb the units above
@@ -133,25 +143,67 @@ export function createRenderer(gl, { campus, rt, textures }) {
     }
   }
 
-  function drawObjects(frame, pixelAngle, dyn) {
-    const p = programs.object;
-    frameUniforms(p, frame, pixelAngle, dyn);
-    const normalMatrix = new Float32Array(9);
-    const model = new Float32Array(16);
-    for (const obj of frame.objects) {
-      const range = obj._rtRange || [-1, -1];
-      gl.uniform2i(p.loc.u_ignoreDyn, range[0], range[1]);
-      for (const part of obj.parts || []) {
-        if (!part.matrix) continue;   // not positioned yet
-        gl.uniformMatrix4fv(p.loc.u_model, false, part.matrix);
-        gl.uniformMatrix3fv(p.loc.u_normalMatrix, false, mat3NormalFromMat4(normalMatrix, part.matrix));
-        gl.uniform3fv(p.loc.u_color, part.color);
-        gl.uniform1f(p.loc.u_gloss, part.gloss ?? 0.2);
-        drawMesh(gl, part.mesh);
-      }
-      if (obj.glb) drawGLB(obj.glb, obj.glbMatrix, p, model, normalMatrix);
+  
+function drawObjects(frame, pixelAngle, dyn) {
+  const p = programs.object;
+  frameUniforms(p, frame, pixelAngle, dyn);
+
+  // Bind a valid default texture.
+  gl.activeTexture(gl.TEXTURE0 + UNITS.u_objectTex);
+  gl.bindTexture(gl.TEXTURE_2D, textures.ground);
+  gl.activeTexture(gl.TEXTURE0 + SPARE_UNIT);
+
+  const normalMatrix = new Float32Array(9);
+  const model = new Float32Array(16);
+  for (const obj of frame.objects) {
+    const range = obj._rtRange || [-1, -1];
+    gl.uniform2i(
+      p.loc.u_ignoreDyn, range[0], range[1]
+    );
+    for (const part of obj.parts || []) {
+      if (!part.matrix) continue;
+      gl.uniformMatrix4fv(
+        p.loc.u_model, false, part.matrix
+      );
+      gl.uniformMatrix3fv(
+        p.loc.u_normalMatrix,
+        false,
+        mat3NormalFromMat4(normalMatrix, part.matrix)
+      );
+      gl.uniform3fv(p.loc.u_color, part.color);
+      gl.uniform1f(
+        p.loc.u_gloss, part.gloss ?? 0.2
+      );
+      // texture support.
+      gl.activeTexture(
+        gl.TEXTURE0 + UNITS.u_objectTex
+      );
+      gl.bindTexture(
+        gl.TEXTURE_2D,
+        part.texture || textures.ground
+      );
+      gl.uniform1i(
+        p.loc.u_useTexture,
+        part.texture ? 1 : 0
+      );
+      gl.activeTexture(gl.TEXTURE0 + SPARE_UNIT);
+      drawMesh(gl, part.mesh);
+    }
+
+    if (obj.glb) {
+      // Keep existing GLB rendering unchanged.
+      gl.uniform1i(p.loc.u_useTexture, 0);
+      drawGLB(
+        obj.glb,
+        obj.glbMatrix,
+        p,
+        model,
+        normalMatrix
+      );
     }
   }
+}
+
 
   // Draws a model from the teammate's GLB loader (js/glb.js) with our lit object shader.
   function drawGLB(glb, matrix, p, model, normalMatrix) {

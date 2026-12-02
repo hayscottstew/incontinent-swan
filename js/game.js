@@ -11,6 +11,7 @@ import { createRenderer } from './renderer.js';
 import { createPlayer } from './player.js';
 import { createCamera } from './camera.js';
 import { createDuckFamily } from './ducks.js';
+import { createFood } from './food.js';
 import { fetchSwan, createSwanModel, addPondSwan, addPlayerSwan } from './swan.js';
 import { createHud } from './hud.js';
 import { createLabels } from './labels.js';
@@ -61,6 +62,10 @@ async function main() {
   const [campus, textures, swanBuf] = await Promise.all([loadCampus(gl), loadTextures(gl), fetchSwan()]);
   world.init(campus);
   const rt = buildRTScene(gl, campus);
+
+  const food = await createFood(gl, campus);
+  world.food = food;
+
   console.log('ray tracer scene:', rt.stats);
   const renderer = createRenderer(gl, { campus, rt, textures });
 
@@ -104,6 +109,7 @@ async function main() {
       qualityIndex = (qualityIndex + 1) % CONFIG.quality.length;
       autoQuality = false;
     }
+    if (input.wasPressed('KeyE')) {food.eatNear(player.position, 2.2);}
     if (input.wasPressed('KeyH')) hud.toggleHelp();
     if (input.wasPressed('KeyL')) labels.toggle();
     if (input.wasPressed('KeyM')) minimap.toggle();

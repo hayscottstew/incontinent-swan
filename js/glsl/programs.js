@@ -296,36 +296,66 @@ void main() {
 
 // ------------------------------------------------------------------ generic objects
 // Used for the swan placeholder, ducks, the teammate GLB swan and anything teammates add.
+
 export const OBJECT = {
   vs: HEADER + /* glsl */ `
 layout(location = 0) in vec3 a_position;
 layout(location = 1) in vec3 a_normal;
+layout(location = 2) in vec2 a_uv;
+
 uniform mat4 u_viewProj;
 uniform mat4 u_model;
 uniform mat3 u_normalMatrix;
+
 out vec3 v_worldPos;
 out vec3 v_normal;
+out vec2 v_uv;
+
 void main() {
   vec4 world = u_model * vec4(a_position, 1.0);
   v_worldPos = world.xyz;
   v_normal = u_normalMatrix * a_normal;
+  v_uv = a_uv;
   gl_Position = u_viewProj * world;
 }`,
   fs: LIT + /* glsl */ `
-uniform vec3 u_color;          // sRGB
+uniform vec3 u_color;
 uniform float u_gloss;
-uniform ivec2 u_ignoreDyn;     // this object's own ray-tracing shapes
+uniform ivec2 u_ignoreDyn;
+
+// Optional object texture (mianly used for food objects).
+uniform sampler2D u_objectTex;
+uniform bool u_useTexture;
+
 in vec3 v_worldPos;
 in vec3 v_normal;
+in vec2 v_uv;
+
 out vec4 fragColor;
+
 void main() {
   vec3 n = normalize(v_normal);
   vec3 toCamera = u_cameraPos - v_worldPos;
   float dist = length(toCamera);
   vec3 v = toCamera / dist;
-  float shadow = sunShadow(v_worldPos, n, -1, u_ignoreDyn);
-  vec3 color = shadeSurface(srgbToLinear(u_color), n, v, u_gloss, shadow);
+  float shadow = sunShadow(
+    v_worldPos, n, -1, u_ignoreDyn
+  );
+  vec3 albedo = srgbToLinear(u_color);
+  // Only sample the texture if the object has one.
+  if (u_useTexture) {
+    vec4 texel = texture(u_objectTex, v_uv);
+    albedo *= mix(
+      vec3(1.0),
+      srgbToLinear(texel.rgb),
+      texel.a
+    );
+  }
+  vec3 color = shadeSurface(
+    albedo, n, v, u_gloss, shadow
+  );
   color = applyFog(color, dist, -v);
   fragColor = vec4(toneMap(color), 1.0);
 }`,
 };
+
