@@ -1,5 +1,5 @@
 // Entry point: loads the campus, builds the ray tracer's scene data, creates the
-// player (temporary WASD movement), the camera and the ducks, and runs the frame loop.
+// player (temporary WASD movement), the camera, the ducks and the swan, and runs the frame loop.
 
 import { CONFIG } from './config.js';
 import { input } from './input.js';
@@ -12,6 +12,7 @@ import { createPlayer } from './player.js';
 import { createCamera } from './camera.js';
 import { createDuckFamily } from './ducks.js';
 import { createFood } from './food.js';
+import { fetchSwan, createSwanModel, addPondSwan, addPlayerSwan } from './swan.js';
 import { createHud } from './hud.js';
 import { createLabels } from './labels.js';
 import { createMinimap } from './minimap.js';
@@ -58,7 +59,7 @@ async function main() {
     return;
   }
 
-  const [campus, textures] = await Promise.all([loadCampus(gl), loadTextures(gl)]);
+  const [campus, textures, swanBuf] = await Promise.all([loadCampus(gl), loadTextures(gl), fetchSwan()]);
   world.init(campus);
   const rt = buildRTScene(gl, campus);
 
@@ -71,6 +72,9 @@ async function main() {
   const player = createPlayer(campus.spawn);
   world.player = player;
   createDuckFamily(gl, campus.pond);
+  const swanModel = createSwanModel(gl, swanBuf);
+  addPondSwan(swanModel, campus.pond, player);
+  addPlayerSwan(swanModel, player);
 
   const camera = createCamera();
   world.camera = camera;
