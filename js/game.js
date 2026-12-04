@@ -18,6 +18,7 @@ import { fetchSwan, createSwanModel, addPondSwan, addPlayerSwan } from './swan.j
 import { createHud } from './hud.js';
 import { createLabels } from './labels.js';
 import { createMinimap } from './minimap.js';
+import { createAimGuide } from './aim.js';
 
 const canvas = document.getElementById('glcanvas');
 const params = new URLSearchParams(location.search);
@@ -99,12 +100,13 @@ async function main() {
   const hud = createHud();
   const labels = createLabels(document.getElementById('labels'));
   const minimap = createMinimap(document.getElementById('minimap'));
+  const aim = createAimGuide(canvas, player, poop, challenge);
   input.attachMouse(canvas);
 
   // Gets the ending screen elements and tracks successful shots.
   const endScreen = document.getElementById('endScreen');
   const restartButton = document.getElementById('restartButton');
-  let shotsFired = 0;
+  
 
   let qualityIndex = params.has('quality') ? Number(params.get('quality')) : CONFIG.defaultQuality;
   let autoQuality = !params.has('quality');
@@ -133,7 +135,8 @@ async function main() {
 
 // Displays the final score and gameplay statistics.
   function showEndScreen() {
-    const score = challenge.score;
+    const shotsFired = poop.shots;
+    const score = Math.round(challenge.score);
     const hits = challenge.hits;
     const eaten = food.getPieces().filter(p => p.eaten).length;
     const accuracy = shotsFired > 0 ? Math.round(hits / shotsFired * 100) : 0;
@@ -142,7 +145,7 @@ async function main() {
     let best = score;
     try {
       const previousBest = Number(localStorage.getItem('ibsBestScore')) || 0;
-      best = Math.max(score, previousBest);
+      best = Math.round(Math.max(score, previousBest));
       localStorage.setItem('ibsBestScore', String(best));
     } catch (err) {
       console.warn('Could not save high score:', err.message);
@@ -165,7 +168,6 @@ async function main() {
     poop.reset();
     challenge.reset();
     food.reset();
-    shotsFired = 0;
     endScreen.hidden = true;
     restartButton.blur();
     input.endFrame();
@@ -180,18 +182,22 @@ async function main() {
       qualityIndex = (qualityIndex + 1) % CONFIG.quality.length;
       autoQuality = false;
     }
+    // Eats nearby food and checks its type for digestive effects.
     if (challenge.active && input.wasPressed('KeyE')) {
       const eatenId = food.eatNear(player.position, 5.25);
-      if (eatenId !== null) poop.onEat(); // Food ID 0 is also a successful eat.
+      if (eatenId !== null) {
+        const eatenFood = food.getPieces().find(p => p.id === eatenId);
+        poop.onEat(eatenFood?.type);
+      }
     }
     // Counts a shot only if a projectile is successfully released.
-    if (challenge.active && input.wasPressed('KeyP')) {
-      if (poop.release()) shotsFired++;
-    }
+    // Releases normal poop when diarrhea mode is inactive.
+    if (challenge.active && input.wasPressed('KeyP') && poop.diarrheaTime <= 0) poop.release();
     // Toggles background music using the B key.
     if (input.wasPressed('KeyB')) backgroundMusic.muted = !backgroundMusic.muted;
     if (input.wasPressed('KeyH')) hud.toggleHelp();
     if (input.wasPressed('KeyL')) labels.toggle();
+    if (input.wasPressed('KeyV')) aim.toggle();
     if (input.wasPressed('KeyM')) minimap.toggle();
     if (input.wasPressed('KeyR')) restartRound();
     if (input.isDown('BracketLeft')) CONFIG.sun.elevationDeg = Math.max(3, CONFIG.sun.elevationDeg - 1);
@@ -237,7 +243,8 @@ async function main() {
     if (!challenge.finished) {
       player.update(dt);
       challenge.update(now, player.started);
-      poop.update(dt);
+      // Allows the player to hold P to spray during diarrhea mode.
+      poop.update(dt, challenge.active && (input.isDown('KeyP') || input.wasPressed('KeyP')));
     }
 
     world.update(dt);
@@ -252,6 +259,7 @@ async function main() {
     if (challenge.finished && endScreen.hidden) showEndScreen();
     labels.update(camera, canvas.clientWidth, canvas.clientHeight);
     minimap.update(player);
+    aim.update(camera, challenge.active, now);
     adjustQuality(time);
     input.endFrame();
   }

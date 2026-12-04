@@ -8,7 +8,7 @@ import { chain, translate, scale } from './math.js';
 
 // Gameplay settings
 const RULES = {
-  duration: 15,
+  duration: 180,
   groundCount: 8,
   roofCount: 8,
   groundRadius: 7,
@@ -293,8 +293,7 @@ export function scoreImpact(targets, hit) {
     return {
       target: t,
       ring,
-      points: RULES.points[ring] *
-        (t.building ? RULES.roofMultiplier : 1)
+      points: Math.round(RULES.points[ring] * (t.building ? RULES.roofMultiplier : 1))
     };
   }
 

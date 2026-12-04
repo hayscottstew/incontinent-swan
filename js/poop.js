@@ -12,7 +12,12 @@ export async function createPoop(gl, player, onImpact = () => {}) {
   const color = [0.58, 0.22, 0.12];
   const drops = [];
   let meter = 0;
+  let diarrheaTime = 0;
+  let sprayCooldown = 0;
+  let shots = 0;
 
+  //Probability of activating diarrhea based on food type.
+  const diarrheaChance = {pizza: 0, fish: 0.05, guts: 0.4, diaper: 1};
   function sync(drop) {
     const shape = drop.rtShapes[0];
     drop.parts[0].matrix = chain(translate(...shape.center),
@@ -24,28 +29,68 @@ export async function createPoop(gl, player, onImpact = () => {}) {
     drops.splice(index, 1);
   }
 
-  function release() {
-    if (meter < P.releaseCost) return false;
-    meter -= P.releaseCost;
-    while (drops.length >= P.maxDrops) remove(0);
-    const fx = Math.sin(player.heading), fz = -Math.cos(player.heading);
-    const [x, y, z] = player.position;
-    const speed = player.started ? player.speed * P.forwardInheritance : 0;
-    const center = [x - fx * 0.65, y - 0.22, z - fz * 0.65];
-    const drop = {
-      parts: [{ mesh, color: [1, 0.75, 0.65], texture: poopTexture, gloss: 0.01 }],
-      rtShapes: [{ center, radii: [0.14, 0.26, 0.14], yaw: 0, color, gloss: 0.01 }],
-      velocity: [fx * speed, player.verticalVelocity - 2.5, fz * speed],
-      landed: false,
-      age: 0,
-    };
-    sync(drop);
-    drops.push(drop);
-    world.addObject(drop);
-    return true;
+  
+function release(spray = false) {
+  if (meter < P.releaseCost) return false;
+  // Prevents airborne droplets from being removed during rapid firing.
+  while (drops.length >= P.maxDrops) {
+    const index = spray ? drops.findIndex(d => d.landed) : 0;
+    if (index < 0) return false;
+    remove(index);
   }
 
-  function update(dt) {
+  meter -= P.releaseCost;
+  const fx = Math.sin(player.heading), fz = -Math.cos(player.heading);
+  const [x, y, z] = player.position;
+  const speed = player.started ? player.speed * P.forwardInheritance : 0;
+  const center = [x - fx * 0.65, y - 0.22, z - fz * 0.65];
+
+  // Randomizes the direction and appearance of diarrhea droplets.
+  const sprayColor = [0.63, 0.57, 0.17];
+  const spreadX = spray ? (Math.random()-0.5)*8 : 0;
+  const spreadZ = spray ? (Math.random()-0.5)*8 : 0;
+  const verticalSpeed = spray ? 5+Math.random()*3 : 2.5;
+
+  const drop = {
+    parts: [{
+      mesh,
+      color: spray ? sprayColor : [1, 0.75, 0.65],
+      texture: spray ? null : poopTexture,
+      gloss: spray ? 0.45 : 0.01
+    }],
+    rtShapes: [{
+      center,
+      radii: spray ? [0.08,0.13,0.08] : [0.14,0.26,0.14],
+      yaw: 0,
+      color: spray ? sprayColor : color,
+      gloss: spray ? 0.45 : 0.01
+    }],
+    velocity: [fx*speed+spreadX, player.verticalVelocity-verticalSpeed, fz*speed+spreadZ],
+    spray,
+    landed: false,
+    age: 0,
+  };
+
+  sync(drop);
+  drops.push(drop);
+  world.addObject(drop);
+  shots++;
+  return true;
+  }
+
+
+  function update(dt, sprayHeld = false) {
+    // Updates the firing cooldown.
+    sprayCooldown = Math.max(0, sprayCooldown-dt);
+
+    // Continuously releases droplets while P is held.
+    if (diarrheaTime > 0 && sprayHeld && sprayCooldown <= 0) {
+     if (release(true)) sprayCooldown = 0.125;
+    }
+
+    // Decreases the remaining duration of diarrhea mode.
+    diarrheaTime = Math.max(0, diarrheaTime-dt);
+
     // Iterate backward because impacts and expiry can remove objects.
     for (let i = drops.length - 1; i >= 0; i--) {
       const drop = drops[i];
@@ -71,11 +116,11 @@ export async function createPoop(gl, player, onImpact = () => {}) {
         onImpact(hit);
         shape.center = hit.point.map((p, j) => p + hit.normal[j] * 0.035);
         if (Math.abs(ny) > 0.5) {
-          shape.radii = [0.62, 0.028, 0.22];
+          shape.radii = drop.spray ? [0.32,0.018,0.18] : [0.62,0.028,0.22];
           shape.yaw = -Math.random() * Math.PI;
         } else {
           // Local Z points along the wall normal; the splat is thin on that axis.
-          shape.radii = [0.46, 0.24, 0.03];
+          shape.radii = drop.spray ? [0.25,0.14,0.02] : [0.46,0.24,0.03];
           shape.yaw = -Math.atan2(nx, nz);
         }
         drop.landed = true;
@@ -92,14 +137,30 @@ export async function createPoop(gl, player, onImpact = () => {}) {
     }
   }
 
-  return {
-    get meter() { return meter; },
-    onEat() { meter = Math.min(100, meter + P.foodGain); },
-    release,
-    update,
-    reset() {
-      meter = 0;
-      while (drops.length) remove(drops.length - 1);
-    },
-  };
+  
+return {
+  get meter() { return meter; },
+  get diarrheaTime() { return diarrheaTime; },
+  get shots() { return shots; },
+
+  // Adds to the poop meter and checks if diarrhea should activate.
+  onEat(type) {
+    meter = Math.min(100, meter+P.foodGain);
+    if (Math.random() < (diarrheaChance[type] ?? 0)) {
+      diarrheaTime = 15;
+      sprayCooldown = 0;
+    }
+  },
+  release,
+  update,
+  // Resets all projectiles, timers and statistics.
+  reset() {
+    meter = 0;
+    diarrheaTime = 0;
+    sprayCooldown = 0;
+    shots = 0;
+    while (drops.length) remove(drops.length-1);
+  },
+};
+
 }
