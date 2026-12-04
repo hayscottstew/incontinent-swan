@@ -101,6 +101,11 @@ async function main() {
   const minimap = createMinimap(document.getElementById('minimap'));
   input.attachMouse(canvas);
 
+  // Gets the ending screen elements and tracks successful shots.
+  const endScreen = document.getElementById('endScreen');
+  const restartButton = document.getElementById('restartButton');
+  let shotsFired = 0;
+
   let qualityIndex = params.has('quality') ? Number(params.get('quality')) : CONFIG.defaultQuality;
   let autoQuality = !params.has('quality');
   let rayTracedView = params.get('rt') === '1';
@@ -121,6 +126,54 @@ async function main() {
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   }
 
+
+
+
+
+
+// Displays the final score and gameplay statistics.
+  function showEndScreen() {
+    const score = challenge.score;
+    const hits = challenge.hits;
+    const eaten = food.getPieces().filter(p => p.eaten).length;
+    const accuracy = shotsFired > 0 ? Math.round(hits / shotsFired * 100) : 0;
+
+    // Saves the player's highest score in the browser.
+    let best = score;
+    try {
+      const previousBest = Number(localStorage.getItem('ibsBestScore')) || 0;
+      best = Math.max(score, previousBest);
+      localStorage.setItem('ibsBestScore', String(best));
+    } catch (err) {
+      console.warn('Could not save high score:', err.message);
+    }
+
+    // Updates the ending screen with the final results.
+    document.getElementById('finalScore').textContent = score.toLocaleString();
+    document.getElementById('bestScore').textContent = best.toLocaleString();
+    document.getElementById('finalFood').textContent = eaten;
+    document.getElementById('finalShots').textContent = shotsFired;
+    document.getElementById('finalHits').textContent = hits;
+    document.getElementById('finalAccuracy').textContent = accuracy + '%';
+    endScreen.hidden = false;
+    restartButton.focus();
+  }
+
+  // Resets the player, food, projectiles, timer and statistics.
+  function restartRound() {
+    Object.assign(player, createPlayer(campus.spawn));
+    poop.reset();
+    challenge.reset();
+    food.reset();
+    shotsFired = 0;
+    endScreen.hidden = true;
+    restartButton.blur();
+    input.endFrame();
+  }
+
+  // Restarts the game when the player clicks Play Again.
+  restartButton.addEventListener('click', restartRound);
+
   function handleKeys() {
     if (input.wasPressed('KeyT')) rayTracedView = !rayTracedView;
     if (input.wasPressed('KeyQ')) {
@@ -131,18 +184,16 @@ async function main() {
       const eatenId = food.eatNear(player.position, 5.25);
       if (eatenId !== null) poop.onEat(); // Food ID 0 is also a successful eat.
     }
-    if (challenge.active && input.wasPressed('KeyP')) poop.release();
+    // Counts a shot only if a projectile is successfully released.
+    if (challenge.active && input.wasPressed('KeyP')) {
+      if (poop.release()) shotsFired++;
+    }
     // Toggles background music using the B key.
     if (input.wasPressed('KeyB')) backgroundMusic.muted = !backgroundMusic.muted;
     if (input.wasPressed('KeyH')) hud.toggleHelp();
     if (input.wasPressed('KeyL')) labels.toggle();
     if (input.wasPressed('KeyM')) minimap.toggle();
-    if (input.wasPressed('KeyR')) {
-      Object.assign(player, createPlayer(campus.spawn));
-      poop.reset();
-      challenge.reset();
-      food.reset();
-    }
+    if (input.wasPressed('KeyR')) restartRound();
     if (input.isDown('BracketLeft')) CONFIG.sun.elevationDeg = Math.max(3, CONFIG.sun.elevationDeg - 1);
     if (input.isDown('BracketRight')) CONFIG.sun.elevationDeg = Math.min(80, CONFIG.sun.elevationDeg + 1);
     if (input.isDown('Comma')) CONFIG.sun.azimuthDeg -= 2;
@@ -197,6 +248,8 @@ async function main() {
     const quality = CONFIG.quality[qualityIndex];
     renderer.render({ camera, time, quality, objects: world.objects, rayTracedView }, canvas.width, canvas.height);
     hud.update(dt, { player, quality, rayTracedView, poop });
+    // Displays the ending screen once the challenge finishes.
+    if (challenge.finished && endScreen.hidden) showEndScreen();
     labels.update(camera, canvas.clientWidth, canvas.clientHeight);
     minimap.update(player);
     adjustQuality(time);

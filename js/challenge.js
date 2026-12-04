@@ -8,7 +8,7 @@ import { chain, translate, scale } from './math.js';
 
 // Gameplay settings
 const RULES = {
-  duration: 180,
+  duration: 15,
   groundCount: 8,
   roofCount: 8,
   groundRadius: 7,

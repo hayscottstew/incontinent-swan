@@ -64,6 +64,7 @@
     font-size: 15px;
     color: #2b2a33;
   }
+
   #error { display: none; color: #8a1c1c; background: rgba(240, 232, 216, 0.95); padding: 24px; text-align: center; }
 
   #loading {z-index: 100;background: #262e26; color: #e6e6c9;flex-direction: column; text-align: center;}
@@ -77,6 +78,70 @@
   #startButton:hover {background: #ffffff;transform: scale(1.05);}
   #loading [hidden] {display: none;}
   #error {z-index: 101;}
+
+  #endScreen {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    overflow-y: auto;
+    background: #262e26;
+    color: #e6e6c9;
+    text-align: center;
+  }
+  #endScreen[hidden] {display: none;}
+  #endContent {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 20px;
+    margin: auto;
+  }
+  #endScreen h1 {
+    font-family: Georgia, serif;
+    font-size: clamp(24px, 4vw, 50px);
+    letter-spacing: 4px;
+    margin: 5px;
+  }
+  #endScreen h2 {
+    font-size: 36px;
+    color: #d4dca6;
+    margin: 8px;
+  }
+  #endScreen p {margin: 5px;}
+  #endImage {width: 90%; height: 28vh; object-fit: contain;}
+  #finalScore {
+    font-size: 65px;
+    font-weight: bold;
+    color: #e6d887;
+  }
+  #endStats {
+    width: min(400px, 85%);
+    background: #343f32;
+    border-radius: 10px;
+    padding: 12px;
+    margin: 10px auto;
+  }
+  #endStats p {
+    display: flex;
+    justify-content: space-between;
+    font-size: 17px;
+    padding: 5px;
+  }
+  #restartButton {
+    padding: 14px 50px;
+    margin: 12px;
+    font-size: 20px;
+    font-weight: bold;
+    background: #d4dca6;
+    color: #262e26;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: 0.2s;
+  }
+  #restartButton:hover {background: #ffffff; transform: scale(1.05);}
+
+
 </style>
 </head>
 <body>
@@ -87,12 +152,31 @@
 <div id="help"></div>
 <div id="credit">Map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &middot; Heights: City of Albuquerque GIS</div>
 <div id="loading">
-  <h1>IBS: Irritable Bowel Swan<h1>
+  <h1>IBS: Irritable Bowel Swan</h1>
   <p>Eat. Fly. Poop on UNM campus.</p>
   <img id="loadingImage" src="assets/textures/loading.png" alt="Swan at the Duck Pond">
   <p id="loadingText">Loading campus...</p>
   <div id="loadingBar"></div>
   <button id="startButton" hidden>START GAME</button>
+</div>
+<div id="endScreen" hidden>
+  <div id="endContent">
+    <h1>IBS: Irritable Bowel Swan</h1>
+    <h2>TIME'S UP!</h2>
+    <p>Campus will never be the same.</p>
+    <img id="endImage" src="assets/textures/loading.png" alt="Irritable Bowel Swan">
+    <p>FINAL SCORE</p>
+    <div id="finalScore">0</div>
+    <div id="endStats">
+      <p>Personal best: <span id="bestScore">0</span></p>
+      <p>Food consumed: <span id="finalFood">0</span></p>
+      <p>Poops fired: <span id="finalShots">0</span></p>
+      <p>Target hits: <span id="finalHits">0</span></p>
+      <p>Accuracy: <span id="finalAccuracy">0%</span></p>
+    </div>
+    <button id="restartButton">PLAY AGAIN</button>
+    <p>Press R to restart</p>
+  </div>
 </div>
 <div id="error"></div>
 <script type="module" src="js/game.js"></script>
