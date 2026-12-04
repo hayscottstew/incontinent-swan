@@ -171,9 +171,9 @@ function drawObjects(frame, pixelAngle, dyn) {
         mat3NormalFromMat4(normalMatrix, part.matrix)
       );
       gl.uniform3fv(p.loc.u_color, part.color);
-      gl.uniform1f(
-        p.loc.u_gloss, part.gloss ?? 0.2
-      );
+      // turns glow on for food objects
+      gl.uniform1f(p.loc.u_glow, part.glow ?? 0.0);
+      gl.uniform1f(p.loc.u_gloss, part.gloss ?? 0.2);
       // texture support.
       gl.activeTexture(
         gl.TEXTURE0 + UNITS.u_objectTex
@@ -193,6 +193,7 @@ function drawObjects(frame, pixelAngle, dyn) {
     if (obj.glb) {
       // Keep existing GLB rendering unchanged.
       gl.uniform1i(p.loc.u_useTexture, 0);
+      gl.uniform1f(p.loc.u_glow, 0.0);
       drawGLB(
         obj.glb,
         obj.glbMatrix,
