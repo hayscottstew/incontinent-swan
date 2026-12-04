@@ -13,6 +13,7 @@ import { createCamera } from './camera.js';
 import { createDuckFamily } from './ducks.js';
 import { createFood } from './food.js';
 import { createPoop } from './poop.js';
+import { createChallenge } from './challenge.js';
 import { fetchSwan, createSwanModel, addPondSwan, addPlayerSwan } from './swan.js';
 import { createHud } from './hud.js';
 import { createLabels } from './labels.js';
@@ -72,7 +73,15 @@ async function main() {
 
   const player = createPlayer(campus.spawn);
   world.player = player;
-  const poop = await createPoop(gl, player);
+  const challenge = createChallenge(gl, campus);
+  world.challenge = challenge;
+
+  const poop = await createPoop(
+    gl,
+    player,
+    hit => challenge.recordHit(hit)
+  );
+
   world.poop = poop;
   createDuckFamily(gl, campus.pond);
   const swanModel = createSwanModel(gl, swanBuf);
@@ -112,17 +121,19 @@ async function main() {
       qualityIndex = (qualityIndex + 1) % CONFIG.quality.length;
       autoQuality = false;
     }
-    if (input.wasPressed('KeyE')) {
+    if (challenge.active && input.wasPressed('KeyE')) {
       const eatenId = food.eatNear(player.position, 2.2);
       if (eatenId !== null) poop.onEat(); // Food ID 0 is also a successful eat.
     }
-    if (input.wasPressed('KeyP')) poop.release();
+    if (challenge.active && input.wasPressed('KeyP')) poop.release();
     if (input.wasPressed('KeyH')) hud.toggleHelp();
     if (input.wasPressed('KeyL')) labels.toggle();
     if (input.wasPressed('KeyM')) minimap.toggle();
     if (input.wasPressed('KeyR')) {
       Object.assign(player, createPlayer(campus.spawn));
       poop.reset();
+      challenge.reset();
+      food.reset();
     }
     if (input.isDown('BracketLeft')) CONFIG.sun.elevationDeg = Math.max(3, CONFIG.sun.elevationDeg - 1);
     if (input.isDown('BracketRight')) CONFIG.sun.elevationDeg = Math.min(80, CONFIG.sun.elevationDeg + 1);
@@ -159,10 +170,18 @@ async function main() {
     last = now;
     time += dt;
 
+    challenge.update(now, player.started);
+
     handleKeys();
-    player.update(dt);
-    poop.update(dt);
+
+    if (!challenge.finished) {
+      player.update(dt);
+      challenge.update(now, player.started);
+      poop.update(dt);
+    }
+
     world.update(dt);
+
     resize();
     camera.update(player, canvas.width / canvas.height);
 

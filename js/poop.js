@@ -5,7 +5,7 @@ import { createMesh, sphereGeometry } from './meshes.js';
 import { chain, translate, rotateY, scale } from './math.js';
 import { loadTexture } from './textures.js';
 
-export async function createPoop(gl, player) {
+export async function createPoop(gl, player, onImpact = () => {}) {
   const P = CONFIG.poop;
   const mesh = createMesh(gl, sphereGeometry(10, 14));
   const poopTexture = await loadTexture(gl, 'assets/textures/poop.jpg');
@@ -68,6 +68,7 @@ export async function createPoop(gl, player) {
           remove(i); // Water absorbs the drop instead of leaving a ground splat.
           continue;
         }
+        onImpact(hit);
         shape.center = hit.point.map((p, j) => p + hit.normal[j] * 0.035);
         if (Math.abs(ny) > 0.5) {
           shape.radii = [0.62, 0.028, 0.22];
