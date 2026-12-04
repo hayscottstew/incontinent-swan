@@ -68,6 +68,23 @@ export function createMinimap(canvas) {
     update(player) {
       if (!visible) return;
       ctx.drawImage(base, 0, 0);
+      // Draw challenge targets on the minimap.
+      for (const target of world.challenge?.targets || []) {
+        const [tx, tz] = toMap(target.x, target.z);
+
+        ctx.beginPath();
+        ctx.arc(tx, tz, 4 * ratio, 0, Math.PI * 2);
+
+        ctx.fillStyle = target.building
+          ? '#b52626'
+          : '#ef8b37';
+
+        ctx.fill();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1 * ratio;
+        ctx.stroke();
+      }
       const [u, v] = toMap(player.position[0], player.position[2]);
       ctx.save();
       ctx.translate(u, v);
