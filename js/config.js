@@ -72,13 +72,14 @@ export const CONFIG = {
     { name: 'Low', renderScale: 0.6, shadows: false, waterRT: false, rtViewScale: 0.22, rtBounces: 1 },
     { name: 'Medium', renderScale: 0.8, shadows: true, waterRT: true, rtViewScale: 0.3, rtBounces: 2 },
     { name: 'High', renderScale: 1.0, shadows: true, waterRT: true, rtViewScale: 0.45, rtBounces: 3 },
+    { name: 'Ultra', renderScale: 2.0, shadows: true, waterRT: true, rtViewScale: 1.00, rtBounces: 5 },
   ],
   defaultQuality: 1,
-  maxPixelRatio: 1,            // 1 = ignore high-DPI screens' extra pixels (much faster)
-  antialias: false,            // true = smoother edges, but slower
+  maxPixelRatio: 1,            
+  antialias: false,           
 
   rt: {
-    gridCellSize: 16,          // meters per cell of the ray tracer's uniform grid
+    gridCellSize: 16,         
     maxDynamicShapes: 32,      // existing 23 shapes + up to 8 poop shapes
   },
 };

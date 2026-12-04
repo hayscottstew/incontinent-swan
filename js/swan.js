@@ -1,4 +1,4 @@
-// The swan model (swan.glb): one bird floating on the Duck Pond and one playermnodel
+// The swan model (assets/swan.glb): one bird floating on the Duck Pond and one playermnodel
 // Both use the renderer's existing glb hook
 import { world } from './world.js';
 import { pointInRings } from './campus.js';
@@ -16,8 +16,8 @@ const PARTS = [
 ];
 
 export function fetchSwan() {
-  return fetch('swan.glb').then((res) => {
-    if (!res.ok) throw new Error('swan.glb returned ' + res.status);
+  return fetch('assets/swan.glb').then((res) => {
+    if (!res.ok) throw new Error('assets/swan.glb returned ' + res.status);
     return res.arrayBuffer();
   });
 }

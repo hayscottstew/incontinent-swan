@@ -146,11 +146,11 @@ function main() {
 
   async function loadInitialSwan() {
     try {
-      const res = await fetch('swan.glb');
-      if (!res.ok) throw new Error('swan.glb returned ' + res.status);
+      const res = await fetch('assets/swan.glb');
+      if (!res.ok) throw new Error('assets/swan.glb returned ' + res.status);
       activeModel = parseGLB(gl, await res.arrayBuffer());
     } catch (err) {
-      showError('Failed to load swan.glb: ' + err.message);
+      showError('Failed to load assets/swan.glb: ' + err.message);
     }
   }
 
