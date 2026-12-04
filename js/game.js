@@ -21,6 +21,12 @@ import { createMinimap } from './minimap.js';
 const canvas = document.getElementById('glcanvas');
 const params = new URLSearchParams(location.search);
 
+//swan lake music that plays in the background of the game
+const backgroundMusic = new Audio('assets/sounds/swan_lake.ogg');
+backgroundMusic.loop = true;
+backgroundMusic.volume = 0.30;
+backgroundMusic.preload = 'auto';
+
 function showError(message) {
   const box = document.getElementById('error');
   box.style.display = 'flex';
@@ -113,9 +119,11 @@ async function main() {
       autoQuality = false;
     }
     if (input.wasPressed('KeyE')) {
-      const eatenId = food.eatNear(player.position, 2.2);
+      const eatenId = food.eatNear(player.position, 5.25);
       if (eatenId !== null) poop.onEat(); // Food ID 0 is also a successful eat.
     }
+    // Toggles background music using the B key.
+    if (input.wasPressed('KeyB')) backgroundMusic.muted = !backgroundMusic.muted;
     if (input.wasPressed('KeyP')) poop.release();
     if (input.wasPressed('KeyH')) hud.toggleHelp();
     if (input.wasPressed('KeyL')) labels.toggle();
@@ -146,7 +154,8 @@ async function main() {
   document.getElementById('loadingBar').hidden = true;
   startButton.hidden = false;
   // Wait for the player to start the game.
-  await new Promise(resolve => startButton.addEventListener('click', resolve, { once: true }));
+  // Starts the swan lake music when the player clicks the start button, and resolves the promise to continue the game loop.
+  await new Promise(resolve => {startButton.addEventListener('click', () => {backgroundMusic.play().catch(err => console.warn('Music:', err.message));resolve();}, { once: true });});
   loading.style.display = 'none';
   input.endFrame();
 

@@ -1,4 +1,4 @@
-// Texture loading helpers (image textures, a texture array for walls, float data textures).
+      // Texture loading helpers (image textures, a texture array for walls, float data textures).
 
 export function loadImage(url) {
   return new Promise((resolve, reject) => {

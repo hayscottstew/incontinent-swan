@@ -42,6 +42,25 @@ function geometryBuilder(uv) {
   return { tri, quad, data: { positions, normals, uvs } };
 }
 
+
+// Creates a flat circular ring around a food item(used for glow and game-like asthetic)
+function ringGeometry() {
+  const m = geometryBuilder(p => [(p[0]+1)/2, (p[2]+1)/2]);
+  const segments = 40;
+  const inner = 0.84;
+  for (let i = 0; i < segments; i++) {
+    const a = i*2*Math.PI/segments;
+    const b = (i+1)*2*Math.PI/segments;
+    m.quad(
+      [Math.cos(a),0,Math.sin(a)],
+      [inner*Math.cos(a),0,inner*Math.sin(a)],
+      [inner*Math.cos(b),0,inner*Math.sin(b)],
+      [Math.cos(b),0,Math.sin(b)]
+    );
+  }
+  return m.data;
+}
+
 // Extrudes a pizza outline to create its top, bottom and sides.
 function pizzaGeometry(outline, topOnly = false) {
   const m = geometryBuilder(p => [(p[0]/0.0005+400)/820, (430-p[2]/0.0005)/889]);
@@ -241,7 +260,8 @@ export async function createFood(gl, campus) {
   }));
 
   // Stores the food models and individual food objects.
-  const models = buildModels(gl, textures);
+  const models = buildModels(gl, textures); 
+  const ring = createMesh(gl, ringGeometry());
   const pieces = [];
   let soundTimer, currentSound;
 
@@ -278,8 +298,8 @@ export async function createFood(gl, campus) {
 
   // Generates random food types and valid locations.
   function generateFoodPositions() {
-    //15-45 food items generated randomly on the map
-    const foodCount = Math.floor(Math.random() * 31) + 15;
+    //25-65 food items generated randomly on the map
+    const foodCount = Math.floor(Math.random() * 41) + 25;
     const starts = [];
 
     // Limits attempts to prevent an infinite loop.
@@ -350,11 +370,18 @@ export async function createFood(gl, campus) {
           const root = chain(translate(...this.position),rotateY(yaw),rotateX(floating ? 0.04*Math.sin(t+id) : 0),rotateZ(floating ? 0.04*Math.cos(t+id) : 0),scale(size,size,size));
 
           // Applies the food object's transformation to each mesh part.
-          this.parts = models[type].map(part => ({
-            ...part,
-            matrix: chain(root, part.local)
-          }));
+          // Pulsates the food glow over time.
+          const glow = 0.40 + 0.45*Math.sin(t*3+id);
+          this.parts = models[type].map(part => ({...part,glow,matrix: chain(root, part.local)}));
 
+          // Adds a pulsating golden ring underneath the food.
+          const ringSize = 1.4 + 0.15*Math.sin(t*3+id);
+          this.parts.push({
+            mesh: ring,
+            color: [1.0,0.9,0.15],
+            gloss: 0,
+            glow: 2.0 + 0.5*Math.sin(t*3+id),
+            matrix: chain(translate(this.position[0], this.position[1]+0.04, this.position[2]),scale(ringSize,1,ringSize))});
           // Limits food ray-tracing shapes to leave room for other objects.
           this.rtShapes = id < 12 ? [{
             center: [this.position[0],this.position[1]+0.065,this.position[2]],
@@ -387,7 +414,7 @@ export async function createFood(gl, campus) {
   }
 
   // Finds and eats the closest available food within the given radius.
-  function eatNear(position, radius = 0.35) {
+  function eatNear(position, radius = 5.25) {
     let nearest = null, best = radius;
     for (const p of pieces) {
       if (p.eaten) continue;

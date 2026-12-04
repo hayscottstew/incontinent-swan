@@ -321,11 +321,13 @@ void main() {
   fs: LIT + /* glsl */ `
 uniform vec3 u_color;
 uniform float u_gloss;
+
 uniform ivec2 u_ignoreDyn;
 
 // Optional object texture (mianly used for food objects).
 uniform sampler2D u_objectTex;
 uniform bool u_useTexture;
+uniform float u_glow;
 
 in vec3 v_worldPos;
 in vec3 v_normal;
@@ -351,9 +353,9 @@ void main() {
       texel.a
     );
   }
-  vec3 color = shadeSurface(
-    albedo, n, v, u_gloss, shadow
-  );
+  vec3 color = shadeSurface(albedo, n, v, u_gloss, shadow);
+  float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.0);
+  color += vec3(1.0, 0.85, 0.15) * u_glow * (0.3 + rim);
   color = applyFog(color, dist, -v);
   fragColor = vec4(toneMap(color), 1.0);
 }`,
