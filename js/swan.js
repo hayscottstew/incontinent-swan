@@ -5,16 +5,49 @@ import { world } from './world.js';
 import { pointInRings } from './campus.js';
 import { parseGLB } from './glb.js';
 import { sampleAnimations, updateNodeHierarchy } from './animation.js';
-import { mat4Identity, chain, translate, rotateX, rotateY, rotateZ, scale, transformPoint } from './math.js';
+import { mat4Identity, mat4Multiply, chain, translate, rotateX, rotateY, rotateZ, scale, transformPoint } from './math.js';
 
 const SCALE = 0.45;
 const CLEARANCE = 2.5;
 
-const FEATHER = [0.97, 0.97, 0.98];
+// What the ray tracer sees of the swan: one ellipsoid per GLB part, given in that part's
+// own (node) space. Each frame the part's node matrix places it, so the shapes get the
+// node's size, follow the bird's pitch and roll, and flap with the wings.
+// Body and Head are unit spheres scaled by their nodes; Beak and Tail are cones, which a
+// slightly smaller ellipsoid covers well enough; the wing meshes are offset ellipsoids.
 const PARTS = [
-  { local: [0, 0.42, 0], radii: [1.35, 0.55, 0.62] },
-  { local: [1.42, 2.38, 0], radii: [0.34, 0.32, 0.30] },
+  ellipsoid('Body', [0, 0, 0], [1, 1, 1]),
+  ellipsoid('Head', [0, 0, 0], [1, 1, 1]),
+  ellipsoid('Beak', [0, -0.1, 0], [0.55, 0.6, 0.55]),
+  ellipsoid('Tail', [0, -0.1, 0], [0.55, 0.6, 0.55]),
+  ellipsoid('Wing_+1', [-0.88, 0, 0], [0.82, 0.57, 0.34]),
+  ellipsoid('Wing_-1', [-0.88, 0, 0], [0.82, 0.57, 0.34]),
+  // The neck is a curved tube: its center line, read off the Neck mesh (x forward, y up).
+  ...neckParts([[0.62, 0.55], [0.95, 1.15], [1.22, 1.65], [1.37, 2.25]], 0.17),
 ];
+
+// Center plus three semi-axis vectors (see rtShapes in world.js), here lined up with the node.
+function ellipsoid(node, center, radii) {
+  return { node, center, axes: [[radii[0], 0, 0], [0, radii[1], 0], [0, 0, radii[2]]] };
+}
+
+// One stretched ellipsoid per piece of the neck's center line, a little longer than the
+// piece so neighbors overlap and the neck has no gaps.
+function neckParts(points, radius) {
+  const parts = [];
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [x0, y0] = points[i], [x1, y1] = points[i + 1];
+    const length = Math.hypot(x1 - x0, y1 - y0);
+    const ux = (x1 - x0) / length, uy = (y1 - y0) / length;   // along this piece
+    const half = length / 2 + 0.2;
+    parts.push({
+      node: 'Neck',
+      center: [(x0 + x1) / 2, (y0 + y1) / 2, 0],
+      axes: [[ux * half, uy * half, 0], [-uy * radius, ux * radius, 0], [0, 0, radius]],
+    });
+  }
+  return parts;
+}
 
 export function fetchSwan() {
   return fetch('assets/swan.glb').then((res) => {
@@ -63,26 +96,44 @@ function poseMatrix(x, y, z, heading, pitch = 0, roll = 0) {
   return chain(translate(x, y, z), rotateY(Math.PI / 2 - heading), rotateZ(pitch), rotateX(roll), scale(SCALE, SCALE, SCALE));
 }
 
-function rayShapes(matrix, heading) {
-  const yaw = heading - Math.PI / 2;
-  return PARTS.map((part) => ({
-    center: transformPoint(matrix, part.local),
-    radii: part.radii.map((r) => r * SCALE),
-    yaw,
-    color: FEATHER,
-    gloss: 0.45,
-  }));
+// The ray tracer's shapes for one bird, colored like the matching GLB part.
+function rayShapes(model) {
+  const shapes = [];
+  for (const part of PARTS) {
+    const node = model.nodes.find((n) => n.name === part.node);
+    if (!node || node.mesh === undefined) continue;
+    const material = model.gpuMeshes[node.mesh][0].material;
+    const c = material.baseColorFactor;   // glTF colors are linear; shapes take sRGB
+    shapes.push({
+      part,
+      node,
+      center: [0, 0, 0],
+      axes: part.axes,
+      color: [c[0] ** (1 / 2.2), c[1] ** (1 / 2.2), c[2] ** (1 / 2.2)],
+      gloss: 1 - material.roughnessFactor,
+    });
+  }
+  return shapes;
 }
 
-function syncShapes(shapes, matrix, heading) {
-  const yaw = heading - Math.PI / 2;
-  for (let i = 0; i < PARTS.length; i++) {
-    const center = transformPoint(matrix, PARTS[i].local);
-    shapes[i].center[0] = center[0];
-    shapes[i].center[1] = center[1];
-    shapes[i].center[2] = center[2];
-    shapes[i].yaw = yaw;
+// Puts each shape where drawGLB draws its part this frame: bird matrix x node matrix.
+// Call it after the node hierarchy has been updated.
+const partMatrix = new Float32Array(16);
+function syncShapes(shapes, matrix) {
+  for (const s of shapes) {
+    mat4Multiply(partMatrix, matrix, s.node.worldMatrix);
+    s.center = transformPoint(partMatrix, s.part.center);
+    s.axes = s.part.axes.map((e) => transformVector(partMatrix, e));
   }
+}
+
+// Like transformPoint, but for a direction (no translation).
+function transformVector(m, v) {
+  return [
+    m[0] * v[0] + m[4] * v[1] + m[8] * v[2],
+    m[1] * v[0] + m[5] * v[1] + m[9] * v[2],
+    m[2] * v[0] + m[6] * v[1] + m[10] * v[2],
+  ];
 }
 
 function animate(model, time) {
@@ -127,17 +178,16 @@ export function addPondSwan(model, pond, player) {
   const swan = {
     glb: model,
     glbMatrix,
-    rtShapes: rayShapes(glbMatrix, heading),
+    rtShapes: rayShapes(model),
     time: 0,
     update(dt) {
       this.time += dt;
       const bob = Math.sin(this.time * 1.4) * 0.02;
       this.glbMatrix[13] = baseY + bob;
-      for (const shape of this.rtShapes) shape.center[1] = shape.restY + bob;
       animate(model, this.time);
+      syncShapes(this.rtShapes, this.glbMatrix);
     },
   };
-  for (const shape of swan.rtShapes) shape.restY = shape.center[1];
   swan.update(0);
   world.addObject(swan);
   return swan;
@@ -182,7 +232,7 @@ export function addPlayerSwan(model, player) {
   const swan = {
     glb: body,
     glbMatrix: placed,
-    rtShapes: rayShapes(placed, player.heading),
+    rtShapes: rayShapes(body),
     time: 0,
     wingAngle: 0,
 
@@ -193,7 +243,6 @@ export function addPlayerSwan(model, player) {
       const bob = Math.sin(this.time * 1.6) * 0.03;
 
       this.glbMatrix = poseMatrix(x, y - body.waterY * SCALE + bob, z, player.heading, player.pitch, player.roll);
-      syncShapes(this.rtShapes, this.glbMatrix, player.heading);
 
       // Calculate the progress of the wing flap
       const progress = 1 - player.flapTime / CONFIG.player.flapDuration;
@@ -222,6 +271,7 @@ export function addPlayerSwan(model, player) {
       for (const root of body.rootNodes) {
         updateNodeHierarchy(body, root, null);
       }
+      syncShapes(this.rtShapes, this.glbMatrix);
     },
   };
 

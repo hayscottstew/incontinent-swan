@@ -28,8 +28,10 @@ export const world = {
   // {
   //   parts:    [{ mesh, matrix, color: [r,g,b] (sRGB 0..1), gloss }],  drawn with the object shader
   //   glb:      model from parseGLB(), drawn at glbMatrix
-  //   rtShapes: [{ center:[x,y,z], radii:[rx,ry,rz], yaw, color }]  ellipsoids the ray tracer sees
-  //             (they cast ray-traced shadows and show up in the pond reflection)
+  //   rtShapes: [{ center:[x,y,z], radii:[rx,ry,rz], yaw, color, gloss }]  ellipsoids the ray tracer sees
+  //             (they cast ray-traced shadows and show up in the pond reflection).
+  //             Instead of radii + yaw, a shape can give axes: [e1, e2, e3], three semi-axis
+  //             vectors, to point any way (the swan's wings and neck do this).
   //   update(dt) { ... }   called every frame before drawing
   // }
   addObject(obj) {

@@ -285,7 +285,7 @@ void main() {
   vec3 tint = mix(vec3(0.85, 1.0, 0.85), vec3(1.1, 1.05, 0.78), v_variation);
   vec3 albedo = u_part == 0 ? srgbToLinear(vec3(0.32, 0.27, 0.23)) : srgbToLinear(leaves) * tint;
 
-  // Trees cast ray-traced shadows (they are spheres in the ray tracer) but are not
+  // Trees cast ray-traced shadows (sphere + trunk in the ray tracer) but are not
   // shadowed themselves: leaves cover many pixels, and a shadow ray for each one costs a
   // lot of frame rate for little visible difference.
   vec3 color = shadeSurface(albedo, n, v, 0.02, 1.0);

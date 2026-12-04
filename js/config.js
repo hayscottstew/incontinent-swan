@@ -83,7 +83,9 @@ export const CONFIG = {
 
   rt: {
     gridCellSize: 16,         
-    maxDynamicShapes: 32,      // existing 23 shapes + up to 8 poop shapes
+    maxDynamicShapes: 48,      // 2 swans x 9 parts, 7 ducks, 12 food, up to 8 poop (45).
+                               // Each costs 4 shader uniforms; above ~50 the shaders outgrow
+                               // what every WebGL2 GPU must support (224).
   },
 };
 

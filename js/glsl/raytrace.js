@@ -2,8 +2,9 @@
 //
 // HW7 had a handful of hard-coded shapes. Here the scene is data:
 //   * buildings are vertical prisms (footprint polygon extruded from base to top),
-//   * trees are spheres (HW7 addSphere),
-//   * moving things (swan, ducks, teammates' objects) are ellipsoids (HW7 addEllipsoid),
+//   * trees are a sphere (HW7 addSphere) on a vertical cylinder trunk,
+//   * moving things (swan parts, ducks, teammates' objects) are ellipsoids (HW7 addEllipsoid)
+//     that can point in any direction,
 //   * the ground is the plane y = 0 (HW7's floor), textured by the land-use map.
 // Static shapes live in float textures and are found through a 2D uniform grid.
 
@@ -31,8 +32,14 @@ uniform float u_gridCell;
 uniform ivec2 u_gridDims;
 uniform float u_sceneTop;        // nothing static is higher than this
 
-uniform vec4 u_dynA[MAX_DYN];    // moving ellipsoids: center.xyz, yaw
-uniform vec4 u_dynB[MAX_DYN];    // radii.xyz, gloss
+// Moving ellipsoids (swan parts, ducks, ...), packed by js/rtscene.js. An ellipsoid is a
+// center plus three semi-axis vectors e1, e2, e3 at right angles (direction and radius of
+// each axis). With X = e1 / |e1|^2, Y = e2 / |e2|^2, Z = e3 / |e3|^2, dotting
+// (point - center) with X, Y, Z gives the point's coordinates in the space where the
+// ellipsoid is the unit sphere. Z is rebuilt from X and Y (it is at right angles to both).
+uniform vec4 u_dynA[MAX_DYN];    // center.xyz, bounding radius (the longest semi-axis)
+uniform vec4 u_dynX[MAX_DYN];    // X.xyz, 1 / |e3|
+uniform vec4 u_dynY[MAX_DYN];    // Y.xyz, gloss
 uniform vec4 u_dynC[MAX_DYN];    // color.rgb
 uniform int u_dynCount;
 
@@ -45,6 +52,7 @@ const int HIT_ROOF = 2;
 const int HIT_TREE = 3;
 const int HIT_DYNAMIC = 4;
 const int HIT_GROUND = 5;
+const int HIT_TRUNK = 6;
 
 vec4 rtFetch(sampler2D tex, int i) {
   return texelFetch(tex, ivec2(i % RT_TEX_WIDTH, i / RT_TEX_WIDTH), 0);
@@ -147,9 +155,34 @@ void intersectTree(Ray ray, int obj, inout Hit hit) {
   hit.kind = HIT_TREE; hit.id = obj;
 }
 
+// Tree trunk: a vertical cylinder from the ground up into the canopy. Seen from above it
+// is a circle, so this is the sphere test done in 2D (xz), followed by a height check.
+void intersectTrunk(Ray ray, int obj, inout Hit hit) {
+  vec4 a = rtFetch(u_rtObjects, obj * 4);       // (type, center.xyz)
+  vec4 b = rtFetch(u_rtObjects, obj * 4 + 1);   // (canopy radius, trunk radius, trunk top)
+  vec2 oc = ray.origin.xz - a.yw;
+  vec2 d = ray.dir.xz;
+  float A = dot(d, d);
+  if (A < 1e-8) return;                          // a straight-down ray cannot hit the trunk's side
+  float B = dot(oc, d), C = dot(oc, oc) - b.y * b.y;
+  float disc = B * B - A * C;
+  if (disc < 0.0) return;
+  float t = (-B - sqrt(disc)) / A;               // near side (rays never start inside a trunk)
+  float y = ray.origin.y + t * ray.dir.y;
+  if (t < EPS || t >= hit.t || y < 0.0 || y > b.z) return;
+  vec2 side = oc + t * d;                        // from the trunk's axis to the hit point
+  hit.t = t;
+  hit.normal = vec3(side.x, 0.0, side.y) / b.y;
+  hit.kind = HIT_TRUNK; hit.id = obj;
+}
+
 void intersectObject(Ray ray, int obj, inout Hit hit) {
-  if (rtFetch(u_rtObjects, obj * 4).x < 0.5) intersectBuilding(ray, obj, hit);
-  else intersectTree(ray, obj, hit);
+  if (rtFetch(u_rtObjects, obj * 4).x < 0.5) {
+    intersectBuilding(ray, obj, hit);
+  } else {
+    intersectTree(ray, obj, hit);
+    intersectTrunk(ray, obj, hit);
+  }
 }
 
 // Walks the ray through the 2D uniform grid (Amanatides & Woo), testing only the
@@ -199,28 +232,22 @@ Hit traceStatic(Ray ray, float maxT, bool anyHit, int ignoreObj) {
   return hit;
 }
 
-vec3 rotY(vec3 v, float a) {
-  float c = cos(a), s = sin(a);
-  return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
-}
-
-// HW7 addEllipsoid, after moving the ray into the ellipsoid's own (rotated) frame.
+// HW7 addEllipsoid for an ellipsoid that can point any way (wings, neck pieces): move the
+// ray into the space where the ellipsoid is the unit sphere, then do the sphere test.
 // ignore = (first, end) range of shapes that belong to the object being shaded.
 void intersectDynamic(Ray ray, ivec2 ignore, inout Hit hit) {
   for (int i = 0; i < MAX_DYN; i++) {
     if (i >= u_dynCount) break;
     if (i >= ignore.x && i < ignore.y) continue;
-    vec3 center = u_dynA[i].xyz;
-    float yaw = u_dynA[i].w;
-    vec3 radii = u_dynB[i].xyz;
-    // Quick reject with the ellipsoid's bounding sphere (ray.dir is unit length) before
-    // the rotation, which needs a sine and cosine.
-    vec3 oc = center - ray.origin;
+    // Quick reject with the bounding sphere (ray.dir is unit length).
+    vec3 oc = u_dynA[i].xyz - ray.origin;
+    float rMax = u_dynA[i].w;
     float tc = dot(oc, ray.dir);
-    float rMax = max(radii.x, max(radii.y, radii.z));
     if (tc < -rMax || dot(oc, oc) - tc * tc > rMax * rMax) continue;
-    vec3 o = rotY(ray.origin - center, yaw) / radii;
-    vec3 d = rotY(ray.dir, yaw) / radii;
+    vec3 X = u_dynX[i].xyz, Y = u_dynY[i].xyz;
+    vec3 Z = normalize(cross(X, Y)) * u_dynX[i].w;
+    vec3 o = -vec3(dot(oc, X), dot(oc, Y), dot(oc, Z));        // ray start, unit-sphere space
+    vec3 d = vec3(dot(ray.dir, X), dot(ray.dir, Y), dot(ray.dir, Z));
     float A = dot(d, d), B = dot(o, d), C = dot(o, o) - 1.0;
     float disc = B * B - A * C;
     if (disc < 0.0) continue;
@@ -229,7 +256,7 @@ void intersectDynamic(Ray ray, ivec2 ignore, inout Hit hit) {
     if (t < EPS || t >= hit.t) continue;
     vec3 local = o + t * d;
     hit.t = t;
-    hit.normal = normalize(rotY(local / radii, -yaw));
+    hit.normal = normalize(X * local.x + Y * local.y + Z * local.z);   // back to world space
     hit.kind = HIT_DYNAMIC; hit.id = i;
   }
 }
@@ -290,7 +317,8 @@ vec4 hitMaterial(Hit h, vec3 p, float dist) {
     vec3 leaf = textureLod(u_foliageTex, h.normal.xz * 0.5 + p.y * 0.07, 2.0).rgb;
     return vec4(srgbToLinear(leaf) * objectTint(h.id), 0.02);
   }
-  if (h.kind == HIT_DYNAMIC) return vec4(u_dynC[h.id].rgb, u_dynB[h.id].w);
+  if (h.kind == HIT_TRUNK) return vec4(srgbToLinear(vec3(0.32, 0.27, 0.23)), 0.02);   // bark, as in the TREE shader
+  if (h.kind == HIT_DYNAMIC) return vec4(u_dynC[h.id].rgb, u_dynY[h.id].w);
   return vec4(groundAlbedo(p.xz, mpp), 0.04);
 }
 

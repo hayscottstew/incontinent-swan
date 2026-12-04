@@ -138,7 +138,8 @@ export function createRenderer(gl, { campus, rt, textures }) {
     if (L.u_dynCount) {
       gl.uniform1i(L.u_dynCount, dyn.count);
       gl.uniform4fv(L.u_dynA, dyn.a);
-      gl.uniform4fv(L.u_dynB, dyn.b);
+      gl.uniform4fv(L.u_dynX, dyn.x);
+      gl.uniform4fv(L.u_dynY, dyn.y);
       gl.uniform4fv(L.u_dynC, dyn.c);
     }
   }
