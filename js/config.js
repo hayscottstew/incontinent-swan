@@ -21,10 +21,13 @@ export const CONFIG = {
 
       // Steering
       turnSpeed: 1.6,
+      maxBankAngle: 0.45,
+      bankResponse: 5.0,
 
       // Vertical flight
       gravity: 7.0,
       flapStrength: 5.5,
+      flapDuration: 0.5,
       maxRiseSpeed: 10,
       maxFallSpeed: 12,
 

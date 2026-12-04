@@ -1,10 +1,11 @@
 // The swan model (assets/swan.glb): one bird floating on the Duck Pond and one playermnodel
 // Both use the renderer's existing glb hook
+import { CONFIG } from './config.js';
 import { world } from './world.js';
 import { pointInRings } from './campus.js';
 import { parseGLB } from './glb.js';
 import { sampleAnimations, updateNodeHierarchy } from './animation.js';
-import { mat4Identity, chain, translate, rotateY, scale, transformPoint } from './math.js';
+import { mat4Identity, chain, translate, rotateX, rotateY, rotateZ, scale, transformPoint } from './math.js';
 
 const SCALE = 0.45;
 const CLEARANCE = 2.5;
@@ -58,8 +59,8 @@ function cloneModel(model) {
   };
 }
 
-function poseMatrix(x, y, z, heading) {
-  return chain(translate(x, y, z), rotateY(Math.PI / 2 - heading), scale(SCALE, SCALE, SCALE));
+function poseMatrix(x, y, z, heading, pitch = 0, roll = 0) {
+  return chain(translate(x, y, z), rotateY(Math.PI / 2 - heading), rotateZ(pitch), rotateX(roll), scale(SCALE, SCALE, SCALE));
 }
 
 function rayShapes(matrix, heading) {
@@ -142,25 +143,90 @@ export function addPondSwan(model, pond, player) {
   return swan;
 }
 
+// Rotate the wings for flight
+function setFlightWing(wing, side, angle) {
+  const sweep = side * Math.PI * 0.42;
+  const flatten = -side * Math.PI / 2;
+  const flap = -side * angle;
+
+  // Combine the three rotations
+  const halfYaw = sweep / 2;
+  const halfSum = (flap + flatten) / 2;
+  const halfDiff = (flap - flatten) / 2;
+
+  wing.rotation[0] = Math.cos(halfYaw) * Math.sin(halfSum);
+  wing.rotation[1] = Math.sin(halfYaw) * Math.cos(halfDiff);
+  wing.rotation[2] = Math.sin(halfYaw) * Math.sin(halfDiff);
+  wing.rotation[3] = Math.cos(halfYaw) * Math.cos(halfSum);
+}
+
 // The player is this swan. Position and heading come from player.js; the camera follows it.
 export function addPlayerSwan(model, player) {
   const body = cloneModel(model);
+
+  // Find the left and right wing meshes
+  const leftWing = body.nodes.find(n => n.name === "Wing_+1");
+  const rightWing = body.nodes.find(n => n.name === "Wing_-1");
+
+  // Adjust the wing attachment points
+  if (leftWing) {
+    leftWing.translation.set([0.55, 0.56, -0.24]);
+  }
+
+  if (rightWing) {
+    rightWing.translation.set([0.55, 0.56, 0.24]);
+  } 
+
   const placed = poseMatrix(player.position[0], player.position[1], player.position[2], player.heading);
+
   const swan = {
     glb: body,
     glbMatrix: placed,
     rtShapes: rayShapes(placed, player.heading),
     time: 0,
+    wingAngle: 0,
+
     update(dt) {
       this.time += dt;
+
       const [x, y, z] = player.position;
       const bob = Math.sin(this.time * 1.6) * 0.03;
-      this.glbMatrix = poseMatrix(x, y - body.waterY * SCALE + bob, z, player.heading);
+
+      this.glbMatrix = poseMatrix(x, y - body.waterY * SCALE + bob, z, player.heading, player.pitch, player.roll);
       syncShapes(this.rtShapes, this.glbMatrix, player.heading);
-      animate(body, this.time);
+
+      // Calculate the progress of the wing flap
+      const progress = 1 - player.flapTime / CONFIG.player.flapDuration;
+      // Return to gliding when the timed challenge ends.
+      const flapping = player.flapTime > 0 && !world.challenge?.finished;
+      const targetAngle = flapping ? -0.75 * Math.sin(progress * Math.PI * 2) : 0;
+
+      // Smooth wing movement
+      const blend = 1 - Math.exp(-25 * dt);
+      this.wingAngle += (targetAngle - this.wingAngle) * blend;
+
+      if (!player.started) {
+        this.wingAngle = 0;
+      }
+
+      // Apply the wing rotations
+      if (leftWing) {
+        setFlightWing(leftWing, -1, this.wingAngle);
+      }
+
+      if (rightWing) {
+        setFlightWing(rightWing, 1, this.wingAngle);
+      }
+
+      // Update the model transformations
+      for (const root of body.rootNodes) {
+        updateNodeHierarchy(body, root, null);
+      }
     },
   };
+
   swan.update(0);
   world.addObject(swan);
+
   return swan;
 }

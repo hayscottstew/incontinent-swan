@@ -19,10 +19,12 @@ export function createPlayer(spawn) {
 
     heading: spawn.heading,
     pitch: 0,
+    roll: 0,
 
     speed: CONFIG.player.startSpeed,
     verticalVelocity: 0,
     started: false,
+    flapTime: 0,
 
     update(dt) {
       const P = CONFIG.player;
@@ -50,6 +52,12 @@ export function createPlayer(spawn) {
 
       this.heading += turnInput * P.turnSpeed * dt;
 
+      // Banking while turning
+      const targetRoll = turnInput * P.maxBankAngle;
+      const rollBlend = 1 - Math.exp(-P.bankResponse * dt);
+
+      this.roll += (targetRoll - this.roll) * rollBlend;
+
       if (this.heading > Math.PI) {
         this.heading -= Math.PI * 2;
       }
@@ -72,7 +80,10 @@ export function createPlayer(spawn) {
       // FLAPPING
       if (flapPressed) {
         this.verticalVelocity += P.flapStrength;
+        this.flapTime = P.flapDuration;
       }
+
+      this.flapTime = Math.max(0, this.flapTime - dt);
 
       // GRAVITY
       this.verticalVelocity -= P.gravity * dt;
